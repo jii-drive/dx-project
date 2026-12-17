@@ -88,7 +88,7 @@
 | 12 | (선택) 최근에 저장해 두고 결국 하지 못한(또는 안 한) 것과, 그 이유를 적어 주세요. | 주관식 |
 
 - 설문 도구: 직접 만든 웹 설문 페이지와 응답 통계 페이지 (Google Apps Script 웹앱, 응답은 내 Google 시트에 저장되고 통계 페이지에서 문항별 집계를 바로 확인. 코드와 설치 방법은 저장소 `survey/` 폴더)
-- 설문 응답 링크: [여기에 링크 입력]
+- 설문 응답 링크: https://script.google.com/macros/s/AKfycbyRtqzLz6CpJsjOsXw88cUfuBlkG9XqHd2XjG2Uq94Wpa_nuEppaVbwMgDKw0vf9Jsb/exec
 
 ## 5. AI 가상 인터뷰(필요 시 대체 · 실제 인터뷰 전 사전 준비)
 

@@ -5,14 +5,19 @@
  *   웹앱 주소            → 설문 페이지
  *   웹앱 주소?page=stats → 응답 통계 페이지
  *
- * 통계 페이지를 아무나 못 보게 하려면 스크립트 속성 STATS_KEY에 값을 넣고
- * 웹앱 주소?page=stats&key=그값 으로 연다. 비워 두면 주소를 아는 누구나 집계를 본다
+ * 통계 페이지는 비밀번호를 넣어야 집계를 보여 준다. 비밀번호는 스크립트 속성
+ * STATS_PASSWORD에 넣는다. 비워 두면 아무도 집계를 볼 수 없다.
  * (집계 숫자만 보여 주고 주관식 원문은 보여 주지 않는다).
  */
 
 var SHEET_NAME = 'responses';
 var META_COLUMNS = ['submittedAt', 'surveyVersion'];
 var MULTI_SEPARATOR = ' | ';
+
+// 통계 페이지 잠금 (조정값). 마지막으로 틀린 때부터 STATS_LOCK_MINUTES 안에
+// STATS_MAX_FAILS번 틀리면 STATS_LOCK_MINUTES 동안 잠근다.
+var STATS_MAX_FAILS = 5;
+var STATS_LOCK_MINUTES = 10;
 
 /** 복수 선택 문항. 시트 맨 오른쪽에 문항마다 '선택 개수' 칸을 붙인다(직업별 비교 등 분석용). */
 function multiQuestions_() {
@@ -24,7 +29,7 @@ function doGet(e) {
   var isStats = page === 'stats';
   var template = HtmlService.createTemplateFromFile(isStats ? 'Stats' : 'Survey');
   template.questionsJson = toSafeJson_(QUESTIONS);
-  template.statsKeyJson = toSafeJson_(isStats ? String((e.parameter && e.parameter.key) || '') : '');
+  template.statsConfigJson = toSafeJson_({ maxFails: STATS_MAX_FAILS, lockMinutes: STATS_LOCK_MINUTES });
   return template.evaluate()
     .setTitle(isStats ? '소냐 설문 응답 통계' : '저장해 둔 링크, 다시 보시나요? — 소냐 설문')
     .addMetaTag('viewport', 'width=device-width, initial-scale=1')
@@ -45,16 +50,36 @@ function submitResponse(raw) {
   return { ok: true };
 }
 
-/** 통계 페이지에서 google.script.run.getStats(key)로 부른다. */
-function getStats(key) {
-  var expected = PropertiesService.getScriptProperties().getProperty('STATS_KEY');
-  if (expected && key !== expected) throw new Error('통계를 볼 권한이 없어요. 주소의 key 값을 확인해 주세요.');
+/**
+ * 통계 페이지에서 google.script.run.getStats(password)로 부른다.
+ * 돌려주는 값: { status: 'ok', stats } | { status: 'wrong', left }
+ *            | { status: 'locked', retryAfterSec } | { status: 'not_set' }
+ */
+function getStats(password) {
+  var expected = PropertiesService.getScriptProperties().getProperty('STATS_PASSWORD');
+  if (!expected) return { status: 'not_set' };
+  // 틀린 횟수는 비밀번호별로 센다. 비밀번호를 바꾸면 잠금도 바로 풀린다.
+  var cacheKey = 'statsFails:' + Utilities.base64EncodeWebSafe(
+    Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256, expected, Utilities.Charset.UTF_8)).slice(0, 22);
+  var cache = CacheService.getScriptCache();
+  var lock = LockService.getScriptLock();
+  lock.waitLock(10000);
+  var verdict;
+  try {
+    var saved = cache.get(cacheKey);
+    verdict = judgeStatsAttempt(saved ? JSON.parse(saved) : null, String(password || '') === expected, Date.now());
+    if (verdict.state) cache.put(cacheKey, JSON.stringify(verdict.state), STATS_LOCK_MINUTES * 60);
+    else cache.remove(cacheKey);
+  } finally {
+    lock.releaseLock();
+  }
+  if (verdict.result.status !== 'ok') return verdict.result;
   var sheet = getSheet_();
   var lastRow = sheet.getLastRow();
   var rows = lastRow > 1
     ? sheet.getRange(2, 1, lastRow - 1, META_COLUMNS.length + QUESTIONS.length).getValues()
     : [];
-  return computeStats(rows.map(rowToAnswers_));
+  return { status: 'ok', stats: computeStats(rows.map(rowToAnswers_)) };
 }
 
 /** 처음 한 번 실행하면 응답 시트와 머리글을 만든다(웹앱 첫 응답 때도 자동으로 만든다). */
@@ -113,6 +138,26 @@ function validateAnswers(raw) {
   return clean;
 }
 
+/**
+ * 통계 비밀번호 시도 한 번을 판정한다.
+ * state: 지난 기록 { fails, lockedUntil } 또는 null. now: 밀리초 시각.
+ * 돌려주는 값: { result, state } — state가 null이면 기록을 지운다.
+ * 잠겨 있는 동안에는 맞는 비밀번호도 받지 않는다(잠금 중 추측을 막기 위해).
+ */
+function judgeStatsAttempt(state, isCorrect, now) {
+  var lockMs = STATS_LOCK_MINUTES * 60 * 1000;
+  if (state && state.lockedUntil && now < state.lockedUntil) {
+    return { result: { status: 'locked', retryAfterSec: Math.ceil((state.lockedUntil - now) / 1000) }, state: state };
+  }
+  if (isCorrect) return { result: { status: 'ok' }, state: null };
+  var fails = (state && !state.lockedUntil ? state.fails : 0) + 1;
+  if (fails >= STATS_MAX_FAILS) {
+    var locked = { fails: fails, lockedUntil: now + lockMs };
+    return { result: { status: 'locked', retryAfterSec: Math.ceil(lockMs / 1000) }, state: locked };
+  }
+  return { result: { status: 'wrong', left: STATS_MAX_FAILS - fails }, state: { fails: fails } };
+}
+
 /** 응답 목록으로 전체와 직업별(segment 문항의 선택지별) 문항 집계를 만든다. */
 function computeStats(responses) {
   var segmentQ = QUESTIONS.filter(function (q) { return q.segment; })[0];
@@ -160,8 +205,20 @@ function computeStats(responses) {
 // ---------------------------------------------------------------------------
 // 시트 읽고 쓰기
 
-function getSheet_() {
+/**
+ * 시트에 붙은 스크립트면 그 시트를 쓴다. 따로 만든(독립형) 스크립트면
+ * 스크립트 속성 SPREADSHEET_ID에 넣은 시트를 연다.
+ */
+function getSpreadsheet_() {
   var ss = SpreadsheetApp.getActiveSpreadsheet();
+  if (ss) return ss;
+  var id = PropertiesService.getScriptProperties().getProperty('SPREADSHEET_ID');
+  if (!id) throw new Error('응답 시트를 찾지 못했어요. 스크립트 속성 SPREADSHEET_ID에 시트 ID를 넣어 주세요.');
+  return SpreadsheetApp.openById(id);
+}
+
+function getSheet_() {
+  var ss = getSpreadsheet_();
   var sheet = ss.getSheetByName(SHEET_NAME) || ss.insertSheet(SHEET_NAME);
   if (sheet.getLastRow() === 0) {
     sheet.appendRow(META_COLUMNS

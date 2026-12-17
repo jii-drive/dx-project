@@ -55,6 +55,17 @@
     td.cmp { white-space: nowrap; }
     .error { color: var(--error); }
 
+    .gate { max-width: 420px; display: grid; gap: var(--s-md); }
+    .gate label { font-size: 14px; font-weight: 500; color: var(--ink); }
+    .gate-row { display: flex; gap: var(--s-xs); }
+    .gate input {
+      flex: 1; min-width: 0; min-height: 44px; padding: 10px 14px; border-radius: var(--r-md);
+      border: 1px solid var(--hairline); background: var(--canvas); color: var(--ink); font: 400 16px/1.4 var(--font-body);
+    }
+    .gate input:focus { outline: none; border-color: var(--primary); box-shadow: 0 0 0 3px rgba(204, 120, 92, .15); }
+    .gate input:disabled { background: var(--surface-soft); color: var(--muted); }
+    .gate-message { font-size: 14px; min-height: 1.55em; margin: 0; }
+
     #tooltip {
       position: fixed; z-index: 10; pointer-events: none; display: none;
       background: var(--surface-dark); color: var(--on-dark); border-radius: var(--r-md);
@@ -79,6 +90,16 @@
       <p class="muted">응답이 들어오면 20초마다 자동으로 새로 고쳐요. 주관식 원문은 Google 시트에서만 볼 수 있어요.</p>
     </header>
 
+    <form class="card gate" id="gate" hidden novalidate>
+      <label for="password">비밀번호</label>
+      <div class="gate-row">
+        <input type="password" id="password" autocomplete="current-password" required>
+        <button class="btn btn-primary" type="submit" id="gate-btn">보기</button>
+      </div>
+      <p class="gate-message muted" id="gate-message" role="alert"></p>
+    </form>
+
+    <div id="content" hidden>
     <div class="toolbar">
       <div class="tabs" role="group" aria-label="직업별 보기" id="tabs"></div>
       <div class="actions">
@@ -90,12 +111,14 @@
 
     <section class="tiles" id="tiles" aria-label="요약"></section>
     <section class="grid" id="grid" aria-label="문항별 결과"></section>
+    </div>
   </main>
   <div id="tooltip" role="tooltip"></div>
 
   <script>
     const QUESTIONS = <?!= questionsJson ?>;
-    const STATS_KEY = <?!= statsKeyJson ?>;
+    const STATS_CONFIG = <?!= statsConfigJson ?>;
+    const PASSWORD_KEY = 'sonia-stats-password'; // 탭을 닫으면 지워진다(sessionStorage)
     const SEGMENT_LABELS = { all: '전체' };
     const REFRESH_MS = 20000;
     let stats = null;
@@ -298,23 +321,86 @@
       s.textContent = text;
       s.classList.toggle('error', Boolean(isError));
     }
+    // ---- 비밀번호 ----
+    function storedPassword() {
+      try { return sessionStorage.getItem(PASSWORD_KEY) || ''; } catch (e) { return ''; }
+    }
+    function storePassword(value) {
+      try { value ? sessionStorage.setItem(PASSWORD_KEY, value) : sessionStorage.removeItem(PASSWORD_KEY); } catch (e) {}
+    }
+    let unlockTimer = null;
+    function showGate(message, isError, lockedSec) {
+      document.getElementById('content').hidden = true;
+      document.getElementById('gate').hidden = false;
+      const input = document.getElementById('password');
+      const button = document.getElementById('gate-btn');
+      const msg = document.getElementById('gate-message');
+      msg.textContent = message || '';
+      msg.classList.toggle('error', Boolean(isError));
+      msg.classList.toggle('muted', !isError);
+      clearTimeout(unlockTimer);
+      input.value = '';
+      input.disabled = button.disabled = Boolean(lockedSec);
+      if (lockedSec) {
+        unlockTimer = setTimeout(() => showGate('잠금이 풀렸어요. 비밀번호를 다시 넣어 주세요.'), lockedSec * 1000);
+      } else {
+        input.focus();
+      }
+    }
+    function minutesText(sec) {
+      return sec >= 60 ? Math.ceil(sec / 60) + '분' : sec + '초';
+    }
+
     function load() {
+      const password = storedPassword();
+      if (!password) { showGate(''); return; }
       setStatus('불러오는 중…');
-      const ok = (data) => {
-        stats = data;
-        const t = new Date(data.updatedAt);
+      const ok = (res) => {
+        if (!res || res.status !== 'ok') return denied(res);
+        stats = res.stats;
+        document.getElementById('gate').hidden = true;
+        document.getElementById('content').hidden = false;
+        const t = new Date(stats.updatedAt);
         setStatus('마지막 갱신 ' + t.toLocaleTimeString('ko-KR', { hour: '2-digit', minute: '2-digit', second: '2-digit' }));
         render();
       };
-      const fail = (err) => setStatus('불러오지 못했어요: ' + ((err && err.message) || '잠시 뒤 다시 시도해 주세요.'), true);
+      const fail = (err) => {
+        if (document.getElementById('content').hidden) showGate('불러오지 못했어요: ' + ((err && err.message) || '잠시 뒤 다시 시도해 주세요.'), true);
+        else setStatus('불러오지 못했어요: ' + ((err && err.message) || '잠시 뒤 다시 시도해 주세요.'), true);
+      };
       if (window.google && google.script && google.script.run) {
-        google.script.run.withSuccessHandler(ok).withFailureHandler(fail).getStats(STATS_KEY);
+        google.script.run.withSuccessHandler(ok).withFailureHandler(fail).getStats(password);
       } else if (window.__mockStats) {
-        window.__mockStats().then(ok, fail);
+        window.__mockStats(password).then(ok, fail);
       } else {
         fail(new Error('설문 서버에 연결되지 않았어요.'));
       }
     }
+
+    function denied(res) {
+      storePassword('');
+      stats = null;
+      const status = res && res.status;
+      if (status === 'wrong') {
+        showGate('비밀번호가 맞지 않아요. ' + res.left + '번 더 틀리면 ' + STATS_CONFIG.lockMinutes + '분 동안 잠겨요.', true);
+      } else if (status === 'locked') {
+        showGate(STATS_CONFIG.maxFails + '번 틀려서 잠겼어요. ' + minutesText(res.retryAfterSec) + ' 뒤에 다시 넣을 수 있어요.', true, res.retryAfterSec);
+      } else if (status === 'not_set') {
+        showGate('아직 비밀번호가 정해지지 않았어요. Apps Script 프로젝트 설정의 스크립트 속성 STATS_PASSWORD에 비밀번호를 넣어 주세요.', true, 0);
+        document.getElementById('password').disabled = document.getElementById('gate-btn').disabled = true;
+      } else {
+        showGate('확인하지 못했어요. 잠시 뒤 다시 시도해 주세요.', true);
+      }
+    }
+
+    document.getElementById('gate').addEventListener('submit', (e) => {
+      e.preventDefault();
+      const value = document.getElementById('password').value;
+      if (!value) { showGate('비밀번호를 넣어 주세요.', true); return; }
+      storePassword(value);
+      document.getElementById('gate-message').textContent = '확인하는 중…';
+      load();
+    });
 
     document.getElementById('refresh').addEventListener('click', load);
     document.getElementById('view-toggle').addEventListener('click', (e) => {
@@ -324,7 +410,7 @@
       render();
     });
     load();
-    setInterval(() => { if (!document.hidden) load(); }, REFRESH_MS);
+    setInterval(() => { if (!document.hidden && stats) load(); }, REFRESH_MS);
   </script>
 </body>
 </html>
