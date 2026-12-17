@@ -121,6 +121,15 @@
       if (!q.showIf) return true;
       return Object.keys(q.showIf).every((id) => answers[id] === q.showIf[id]);
     }
+    // 아직 답하지 않은 문항에 따라 나타날 수 있는 문항도 true. 진행률 분모에 쓴다
+    // (보이는 문항만 세면, 선별 문항 뒤에 문항이 늘어나면서 진행률이 거꾸로 줄어든다).
+    function mayBeVisible(q) {
+      if (!q.showIf) return true;
+      return Object.keys(q.showIf).every((id) => {
+        const v = answers[id];
+        return v === undefined || v === '' || v === q.showIf[id];
+      });
+    }
     function hasAnswer(q) {
       const v = answers[q.id];
       return Array.isArray(v) ? v.length > 0 : v !== undefined && v !== '';
@@ -225,10 +234,10 @@
         const visible = isVisible(q);
         if (!visible && !field.hidden) clearQuestion(q);
         field.hidden = !visible;
+        if (q.required && mayBeVisible(q)) { required += 1; if (visible && hasAnswer(q)) done += 1; }
         if (!visible) return;
         num += 1;
         field.querySelector('[data-num]').textContent = String(num).padStart(2, '0');
-        if (q.required) { required += 1; if (hasAnswer(q)) done += 1; }
         field.querySelectorAll('.option').forEach((label) => {
           label.classList.toggle('selected', label.querySelector('input').checked);
         });
