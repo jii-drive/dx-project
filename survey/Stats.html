@@ -1,0 +1,330 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <base target="_top">
+  <meta charset="utf-8">
+  <?!= include('Styles'); ?>
+  <style>
+    .wrap { max-width: 960px; }
+    .head { display: grid; gap: var(--s-sm); margin: var(--s-xl) 0 var(--s-lg); }
+    .toolbar {
+      display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--s-sm);
+      margin-bottom: var(--s-lg);
+    }
+    .tabs, .actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s-xxs); }
+    .status { font-size: 13px; color: var(--muted); }
+
+    .tiles { display: grid; grid-template-columns: repeat(3, 1fr); gap: var(--s-md); margin-bottom: var(--s-xl); }
+    .tile { background: var(--surface-card); border-radius: var(--r-lg); padding: var(--s-lg); display: grid; gap: var(--s-xxs); }
+    .tile-value { font-family: var(--font-display); font-size: 36px; line-height: 1.1; letter-spacing: -0.5px; color: var(--ink); }
+    .tile-label { font-size: 13px; font-weight: 500; color: var(--muted); }
+
+    .grid { display: grid; grid-template-columns: 1fr 1fr; gap: var(--s-md); }
+    .qcard { background: var(--canvas); border: 1px solid var(--hairline); border-radius: var(--r-lg); padding: var(--s-lg); display: grid; gap: var(--s-md); align-content: start; }
+    .qcard.wide { grid-column: 1 / -1; }
+    .qcard-head { display: grid; gap: var(--s-xxs); }
+    .qid { font-size: 12px; font-weight: 500; letter-spacing: 1.5px; color: var(--muted); }
+    .qtitle { font-size: 16px; font-weight: 500; line-height: 1.45; color: var(--ink); }
+    .qnote { font-size: 13px; color: var(--muted); }
+
+    .bars { display: grid; gap: 2px; }
+    .bar-row {
+      display: grid; grid-template-columns: minmax(96px, 40%) 1fr auto; align-items: center; gap: var(--s-sm);
+      padding: 6px 0; border-radius: var(--r-sm); cursor: default;
+    }
+    .bar-row:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
+    .bar-label { font-size: 14px; color: var(--body-strong); line-height: 1.35; }
+    .bar-track { position: relative; height: 14px; }
+    .bar-track::before { content: ""; position: absolute; inset: 6px 0; background: var(--hairline-soft); border-radius: 1px; }
+    .bar-fill { position: relative; height: 100%; background: var(--bar); border-radius: 0 4px 4px 0; min-width: 0; }
+    .bar-value { font-size: 13px; color: var(--muted); font-variant-numeric: tabular-nums; white-space: nowrap; min-width: 84px; text-align: right; }
+    .bar-value strong { color: var(--ink); font-weight: 500; }
+
+    .mean { display: flex; align-items: baseline; gap: var(--s-xs); }
+    .mean-value { font-family: var(--font-display); font-size: 32px; letter-spacing: -0.5px; color: var(--ink); }
+
+    table { width: 100%; border-collapse: collapse; font-size: 14px; }
+    th, td { text-align: left; padding: 8px 4px; border-bottom: 1px solid var(--hairline-soft); }
+    th { font-weight: 500; color: var(--muted); font-size: 13px; }
+    td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; }
+
+    .empty { text-align: left; }
+    tr.few td, td.few { color: var(--muted-soft); }
+    tr.few .cmp-bar, td.few .cmp-bar { opacity: 0.45; }
+    .cmp-bar { display: inline-block; height: 8px; background: var(--bar); border-radius: 0 4px 4px 0; vertical-align: middle; margin-right: 8px; }
+    td.cmp { white-space: nowrap; }
+    .error { color: var(--error); }
+
+    #tooltip {
+      position: fixed; z-index: 10; pointer-events: none; display: none;
+      background: var(--surface-dark); color: var(--on-dark); border-radius: var(--r-md);
+      padding: 8px 12px; font-size: 13px; line-height: 1.45; max-width: 260px;
+    }
+    #tooltip strong { font-weight: 500; }
+
+    @media (max-width: 767px) {
+      .tiles { grid-template-columns: 1fr; }
+      .grid { grid-template-columns: 1fr; }
+      .bar-row { grid-template-columns: 1fr auto; }
+      .bar-row .bar-track { grid-column: 1 / -1; grid-row: 2; }
+    }
+  </style>
+</head>
+<body>
+  <main class="wrap">
+    <div class="wordmark"><span class="wordmark-dot" aria-hidden="true"></span>소냐 · 사용자 조사</div>
+    <header class="head">
+      <div class="eyebrow">설문 응답 통계</div>
+      <h1>지금까지 들어온 응답</h1>
+      <p class="muted">응답이 들어오면 20초마다 자동으로 새로 고쳐요. 주관식 원문은 Google 시트에서만 볼 수 있어요.</p>
+    </header>
+
+    <div class="toolbar">
+      <div class="tabs" role="group" aria-label="직업별 보기" id="tabs"></div>
+      <div class="actions">
+        <span class="status" id="status" aria-live="polite">불러오는 중…</span>
+        <button class="tab" type="button" id="view-toggle" aria-pressed="false">표로 보기</button>
+        <button class="btn btn-secondary" type="button" id="refresh">새로 고침</button>
+      </div>
+    </div>
+
+    <section class="tiles" id="tiles" aria-label="요약"></section>
+    <section class="grid" id="grid" aria-label="문항별 결과"></section>
+  </main>
+  <div id="tooltip" role="tooltip"></div>
+
+  <script>
+    const QUESTIONS = <?!= questionsJson ?>;
+    const STATS_KEY = <?!= statsKeyJson ?>;
+    const SEGMENT_LABELS = { all: '전체' };
+    const REFRESH_MS = 20000;
+    let stats = null;
+    let segment = 'all';
+    let tableView = false;
+
+    function el(tag, attrs, children) {
+      const node = document.createElement(tag);
+      Object.entries(attrs || {}).forEach(([k, v]) => {
+        if (k === 'text') node.textContent = v;
+        else if (k === 'class') node.className = v;
+        else node.setAttribute(k, v);
+      });
+      (children || []).forEach((c) => c && node.appendChild(c));
+      return node;
+    }
+    const pct = (n, base) => (base ? Math.round((n / base) * 100) : 0);
+
+    // ---- 툴팁 ----
+    const tooltip = document.getElementById('tooltip');
+    function showTip(target, html, evt) {
+      tooltip.innerHTML = '';
+      html.forEach((line, i) => tooltip.appendChild(i === 0 ? el('strong', { text: line }) : el('div', { text: line })));
+      tooltip.style.display = 'block';
+      const r = target.getBoundingClientRect();
+      const x = evt && evt.clientX ? evt.clientX : r.left + r.width / 2;
+      const y = evt && evt.clientY ? evt.clientY : r.top;
+      const w = tooltip.offsetWidth, h = tooltip.offsetHeight;
+      tooltip.style.left = Math.min(window.innerWidth - w - 8, Math.max(8, x - w / 2)) + 'px';
+      tooltip.style.top = Math.max(8, y - h - 12) + 'px';
+    }
+    function hideTip() { tooltip.style.display = 'none'; }
+
+    // ---- 그리기 ----
+    function renderTabs() {
+      const tabs = document.getElementById('tabs');
+      tabs.innerHTML = '';
+      Object.keys(stats.segments).forEach((name) => {
+        const b = el('button', { class: 'tab', type: 'button', 'aria-pressed': String(name === segment),
+          text: (SEGMENT_LABELS[name] || name) + ' ' + stats.segments[name].total });
+        b.addEventListener('click', () => { segment = name; render(); });
+        tabs.appendChild(b);
+      });
+    }
+
+    function renderTiles(seg) {
+      const tiles = document.getElementById('tiles');
+      tiles.innerHTML = '';
+      const screened = seg.questions.q1 ? (seg.questions.q1.counts['예'] || 0) : 0;
+      [
+        [String(seg.total), '응답 수'],
+        [String(screened), '최근 한 달 저장 경험 있음'],
+        [seg.total ? pct(screened, seg.total) + '%' : '–', '선별 통과율']
+      ].forEach(([value, label]) => {
+        tiles.appendChild(el('div', { class: 'tile' }, [el('div', { class: 'tile-value', text: value }), el('div', { class: 'tile-label', text: label })]));
+      });
+    }
+
+    function orderedEntries(q, stat) {
+      const keys = Object.keys(stat.counts);
+      if (q.ordinal) return keys.map((k) => [k, stat.counts[k]]);
+      return keys.map((k) => [k, stat.counts[k]]).sort((a, b) => {
+        if (a[0] === '기타') return 1;
+        if (b[0] === '기타') return -1;
+        return b[1] - a[1];
+      });
+    }
+
+    function renderBars(q, entries, base) {
+      const max = Math.max(1, ...entries.map((e) => e[1]));
+      const wrap = el('div', { class: 'bars' });
+      entries.forEach(([label, n]) => {
+        const shown = q.type === 'scale' ? label + (label === String(q.min) ? ' · ' + q.minLabel : label === String(q.max) ? ' · ' + q.maxLabel : '') : label;
+        const fill = el('div', { class: 'bar-fill' });
+        fill.style.width = (n / max) * 100 + '%';
+        const value = el('span', { class: 'bar-value' }, [el('strong', { text: n + '명' }), document.createTextNode(' · ' + pct(n, base) + '%')]);
+        const row = el('div', { class: 'bar-row', tabindex: '0', 'aria-label': shown + ': ' + n + '명, ' + pct(n, base) + '%' }, [
+          el('span', { class: 'bar-label', text: shown }), el('div', { class: 'bar-track' }, [fill]), value
+        ]);
+        const lines = [shown, n + '명 · 응답자 ' + base + '명 중 ' + pct(n, base) + '%'];
+        row.addEventListener('mousemove', (e) => showTip(row, lines, e));
+        row.addEventListener('mouseleave', hideTip);
+        row.addEventListener('focus', () => showTip(row, lines));
+        row.addEventListener('blur', hideTip);
+        wrap.appendChild(row);
+      });
+      return wrap;
+    }
+
+    function renderTable(q, entries, base) {
+      const table = el('table');
+      table.appendChild(el('thead', {}, [el('tr', {}, [
+        el('th', { text: '선택지' }), el('th', { class: 'num', text: '응답 수' }), el('th', { class: 'num', text: '비율' })
+      ])]));
+      const tbody = el('tbody');
+      entries.forEach(([label, n]) => tbody.appendChild(el('tr', {}, [
+        el('td', { text: label }), el('td', { class: 'num', text: String(n) }), el('td', { class: 'num', text: pct(n, base) + '%' })
+      ])));
+      table.appendChild(tbody);
+      return table;
+    }
+
+    function renderQuestion(q, stat) {
+      const isWide = q.type === 'text' || (q.options && q.options.length > 6);
+      const card = el('article', { class: 'qcard' + (isWide ? ' wide' : '') });
+      const notes = [];
+      if (q.showIf) notes.push('해당하는 사람만 답한 문항');
+      if (q.type === 'multi') notes.push('복수 선택이라 비율의 합이 100%를 넘을 수 있어요');
+      card.appendChild(el('div', { class: 'qcard-head' }, [
+        el('span', { class: 'qid', text: q.id.toUpperCase() + ' · 응답 ' + stat.answered + '명' }),
+        el('span', { class: 'qtitle', text: q.title }),
+        notes.length ? el('span', { class: 'qnote', text: notes.join(' · ') }) : null
+      ]));
+
+      if (q.type === 'text') {
+        card.appendChild(el('p', { class: 'muted', text: '주관식 응답 ' + stat.answered + '개. 원문은 Google 시트의 responses 탭에서 확인하세요.' }));
+        return card;
+      }
+      if (!stat.answered) {
+        card.appendChild(el('p', { class: 'muted', text: '아직 이 문항에 답한 사람이 없어요.' }));
+        return card;
+      }
+      if (q.type === 'scale') {
+        card.appendChild(el('div', { class: 'mean' }, [
+          el('span', { class: 'mean-value', text: stat.mean.toFixed(1) }),
+          el('span', { class: 'muted', text: '평균 (1 ' + q.minLabel + ' ~ 5 ' + q.maxLabel + ')' })
+        ]));
+      }
+      if (q.type === 'multi' && stat.selectedMean !== null && stat.selectedMean !== undefined) {
+        card.appendChild(el('div', { class: 'mean' }, [
+          el('span', { class: 'mean-value', text: stat.selectedMean.toFixed(1) + '개' }),
+          el('span', { class: 'muted', text: '1인당 평균 선택 개수 (선택지 ' + q.options.length + '개 중)' })
+        ]));
+      }
+      const entries = orderedEntries(q, stat);
+      card.appendChild(tableView ? renderTable(q, entries, stat.answered) : renderBars(q, entries, stat.answered));
+      return card;
+    }
+
+    // ---- 직업별 비교: 복수 선택 문항에서 1인당 몇 개를 골랐는지 ----
+    const FEW = 5; // 이보다 응답이 적은 구분은 흐리게 표시(해석 주의)
+    function renderComparison() {
+      const multis = QUESTIONS.filter((q) => q.type === 'multi');
+      const groups = Object.keys(stats.segments).filter((n) => n !== 'all');
+      if (!multis.length || !groups.length) return null;
+      const card = el('article', { class: 'qcard wide' });
+      card.appendChild(el('div', { class: 'qcard-head' }, [
+        el('span', { class: 'qid', text: '직업별 비교' }),
+        el('span', { class: 'qtitle', text: '직업별로 복수 선택 문항에서 1인당 평균 몇 개를 골랐나요?' }),
+        el('span', { class: 'qnote', text: '괄호 안은 그 문항에 답한 사람 수예요. 응답이 ' + FEW + '명 미만인 칸은 흐리게 보여요. 사람이 적으면 차이가 우연일 수 있어요.' })
+      ]));
+      const maxMean = Math.max(1, ...multis.flatMap((q) => groups.map((g) => stats.segments[g].questions[q.id].selectedMean || 0)));
+      const table = el('table');
+      table.appendChild(el('thead', {}, [el('tr', {}, [el('th', { text: '직업' }), el('th', { class: 'num', text: '응답' })]
+        .concat(multis.map((q) => el('th', { text: q.short }))))]));
+      const tbody = el('tbody');
+      ['all'].concat(groups).forEach((g) => {
+        const seg = stats.segments[g];
+        const cells = multis.map((q) => {
+          const st = seg.questions[q.id];
+          if (!st.answered) return el('td', { class: 'cmp muted', text: '–' });
+          const bar = el('span', { class: 'cmp-bar' });
+          bar.style.width = Math.round((st.selectedMean / maxMean) * 80) + 'px';
+          const td = el('td', { class: 'cmp' + (st.answered < FEW ? ' few' : '') }, [bar, document.createTextNode(st.selectedMean.toFixed(1) + '개 (' + st.answered + ')')]);
+          td.title = (SEGMENT_LABELS[g] || g) + ' · ' + q.short + ': ' + st.answered + '명이 평균 ' + st.selectedMean.toFixed(1) + '개 선택';
+          return td;
+        });
+        const row = el('tr', { class: g !== 'all' && seg.total < FEW ? 'few' : '' }, [
+          el('td', { text: SEGMENT_LABELS[g] || g }), el('td', { class: 'num', text: String(seg.total) })
+        ].concat(cells));
+        tbody.appendChild(row);
+      });
+      table.appendChild(tbody);
+      card.appendChild(table);
+      return card;
+    }
+
+    function render() {
+      hideTip();
+      if (!stats) return;
+      renderTabs();
+      const seg = stats.segments[segment] || stats.segments.all;
+      renderTiles(seg);
+      const grid = document.getElementById('grid');
+      grid.innerHTML = '';
+      if (!seg.total) {
+        grid.appendChild(el('div', { class: 'card qcard wide empty' }, [
+          el('h2', { text: '아직 응답이 없어요' }),
+          el('p', { class: 'muted', text: segment === 'all' ? '설문 링크를 공유하면 여기에 바로 집계돼요.' : '이 구분에 해당하는 응답이 아직 없어요.' })
+        ]));
+        return;
+      }
+      if (segment === 'all') { const cmp = renderComparison(); if (cmp) grid.appendChild(cmp); }
+      QUESTIONS.forEach((q) => { if (!q.segment || segment === 'all') grid.appendChild(renderQuestion(q, seg.questions[q.id])); });
+    }
+
+    // ---- 불러오기 ----
+    function setStatus(text, isError) {
+      const s = document.getElementById('status');
+      s.textContent = text;
+      s.classList.toggle('error', Boolean(isError));
+    }
+    function load() {
+      setStatus('불러오는 중…');
+      const ok = (data) => {
+        stats = data;
+        const t = new Date(data.updatedAt);
+        setStatus('마지막 갱신 ' + t.toLocaleTimeString('ko-KR', { hour: '2-digit', minute: '2-digit', second: '2-digit' }));
+        render();
+      };
+      const fail = (err) => setStatus('불러오지 못했어요: ' + ((err && err.message) || '잠시 뒤 다시 시도해 주세요.'), true);
+      if (window.google && google.script && google.script.run) {
+        google.script.run.withSuccessHandler(ok).withFailureHandler(fail).getStats(STATS_KEY);
+      } else if (window.__mockStats) {
+        window.__mockStats().then(ok, fail);
+      } else {
+        fail(new Error('설문 서버에 연결되지 않았어요.'));
+      }
+    }
+
+    document.getElementById('refresh').addEventListener('click', load);
+    document.getElementById('view-toggle').addEventListener('click', (e) => {
+      tableView = !tableView;
+      e.currentTarget.setAttribute('aria-pressed', String(tableView));
+      e.currentTarget.textContent = tableView ? '막대로 보기' : '표로 보기';
+      render();
+    });
+    load();
+    setInterval(() => { if (!document.hidden) load(); }, REFRESH_MS);
+  </script>
+</body>
+</html>

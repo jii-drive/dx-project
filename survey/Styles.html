@@ -1,0 +1,127 @@
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500&family=Noto+Sans+KR:wght@400;500&family=Noto+Serif+KR:wght@400;500&display=swap" rel="stylesheet">
+<style>
+  /* 디자인 토큰: 따뜻한 크림 바탕 · 코랄 강조 · 세리프 제목 (DESIGN-claude.md의 색 · 글자 · 모서리 · 간격 체계를 따름) */
+  :root {
+    color-scheme: light;
+    --primary: #cc785c;
+    --primary-active: #a9583e;
+    --primary-disabled: #e6dfd8;
+    --ink: #141413;
+    --body: #3d3d3a;
+    --body-strong: #252523;
+    --muted: #6c6a64;
+    --muted-soft: #8e8b82;
+    --hairline: #e6dfd8;
+    --hairline-soft: #ebe6df;
+    --canvas: #faf9f5;
+    --surface-soft: #f5f0e8;
+    --surface-card: #efe9de;
+    --surface-cream-strong: #e8e0d2;
+    --surface-dark: #181715;
+    --surface-dark-elevated: #252320;
+    --on-primary: #ffffff;
+    --on-dark: #faf9f5;
+    --on-dark-soft: #a09d96;
+    --error: #c64545;
+    --success: #5db872;
+    --bar: #cc785c;            /* 통계 막대: 크림 바탕에서 검증함 */
+
+    --font-display: "Noto Serif KR", "Tiempos Headline", Georgia, serif;
+    --font-body: Inter, "Noto Sans KR", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+
+    --r-xs: 4px; --r-sm: 6px; --r-md: 8px; --r-lg: 12px; --r-xl: 16px; --r-pill: 9999px;
+    --s-xxs: 4px; --s-xs: 8px; --s-sm: 12px; --s-md: 16px; --s-lg: 24px; --s-xl: 32px; --s-xxl: 48px;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      color-scheme: dark;
+      --ink: #faf9f5;
+      --body: #e6e2da;
+      --body-strong: #faf9f5;
+      --muted: #a09d96;
+      --muted-soft: #8e8b82;
+      --hairline: #34312c;
+      --hairline-soft: #2b2925;
+      --canvas: #181715;
+      --surface-soft: #1f1e1b;
+      --surface-card: #252320;
+      --surface-cream-strong: #302d29;
+      --primary-disabled: #34312c;
+      --bar: #d17f62;          /* 어두운 바탕용으로 따로 고른 단계 */
+    }
+  }
+
+  * { box-sizing: border-box; }
+  [hidden] { display: none !important; }
+  html, body { margin: 0; }
+  body {
+    background: var(--canvas);
+    color: var(--body);
+    font-family: var(--font-body);
+    font-size: 16px;
+    line-height: 1.55;
+    -webkit-font-smoothing: antialiased;
+  }
+  .wrap { max-width: 720px; margin: 0 auto; padding: var(--s-xxl) var(--s-lg) 96px; }
+  .wordmark {
+    display: inline-flex; align-items: center; gap: var(--s-xs);
+    font-size: 14px; font-weight: 500; color: var(--ink); letter-spacing: 0;
+  }
+  .wordmark-dot { width: 10px; height: 10px; border-radius: 50%; background: var(--primary); }
+  .eyebrow {
+    font-size: 12px; font-weight: 500; letter-spacing: 1.5px; text-transform: uppercase; color: var(--muted);
+  }
+  h1, h2, h3 { font-family: var(--font-display); font-weight: 400; color: var(--ink); margin: 0; }
+  h1 { font-size: 40px; line-height: 1.15; letter-spacing: -0.5px; }
+  h2 { font-size: 24px; line-height: 1.25; letter-spacing: -0.3px; }
+  .lead { font-size: 18px; line-height: 1.55; color: var(--body-strong); }
+  .muted { color: var(--muted); }
+  .caption { font-size: 13px; font-weight: 500; color: var(--muted); }
+
+  .card {
+    background: var(--surface-card);
+    border-radius: var(--r-lg);
+    padding: var(--s-xl);
+  }
+  .card-outline {
+    background: var(--canvas);
+    border: 1px solid var(--hairline);
+    border-radius: var(--r-lg);
+    padding: var(--s-xl);
+  }
+  .badge {
+    display: inline-block; padding: 4px 12px; border-radius: var(--r-pill);
+    background: var(--surface-card); color: var(--ink); font-size: 13px; font-weight: 500;
+  }
+
+  .btn {
+    display: inline-flex; align-items: center; justify-content: center; gap: var(--s-xs);
+    min-height: 44px; padding: 12px 20px; border-radius: var(--r-md);
+    font: 500 14px/1 var(--font-body); cursor: pointer; border: 1px solid transparent;
+    text-decoration: none;
+  }
+  .btn-primary { background: var(--primary); color: var(--on-primary); }
+  .btn-primary:active { background: var(--primary-active); }
+  .btn-primary:disabled { background: var(--primary-disabled); color: var(--muted); cursor: not-allowed; }
+  .btn-secondary { background: var(--canvas); color: var(--ink); border-color: var(--hairline); }
+  .btn:focus-visible, .tab:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
+
+  .tab {
+    padding: 8px 14px; border-radius: var(--r-md); border: 0; background: transparent;
+    color: var(--muted); font: 500 14px/1.4 var(--font-body); cursor: pointer;
+  }
+  .tab[aria-pressed="true"] { background: var(--surface-card); color: var(--ink); }
+
+  a { color: var(--primary); }
+  .visually-hidden {
+    position: absolute !important; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap;
+  }
+
+  @media (max-width: 767px) {
+    .wrap { padding: var(--s-xl) var(--s-md) var(--s-xxl); }
+    h1 { font-size: 30px; }
+    .card, .card-outline { padding: var(--s-lg); }
+  }
+</style>
