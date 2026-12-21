@@ -1,0 +1,360 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>소냐 사용자 페르소나</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500&family=Noto+Sans+KR:wght@400;500;700&family=Noto+Serif+KR:wght@500;600&display=swap" rel="stylesheet">
+<style>
+  /* 설문 페이지와 같은 토큰: 따뜻한 크림 바탕 · 코랄 강조 · 세리프 제목 */
+  :root {
+    --primary: #cc785c;
+    --primary-deep: #a9583e;
+    --primary-soft: #f3dcd2;
+    --ink: #141413;
+    --body: #3d3d3a;
+    --muted: #6c6a64;
+    --hairline: #e6dfd8;
+    --canvas: #faf9f5;
+    --surface: #ffffff;
+    --surface-soft: #f5f0e8;
+    --surface-card: #efe9de;
+    --empty: #e2dbd1;
+    --warn-bg: #fbf1dc;
+    --warn-ink: #7a5a12;
+    --font-display: "Noto Serif KR", Georgia, serif;
+    --font-body: Inter, "Noto Sans KR", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; }
+  body {
+    background: var(--canvas);
+    color: var(--body);
+    font-family: var(--font-body);
+    font-size: 15px;
+    line-height: 1.6;
+    padding: 48px 24px 64px;
+  }
+  .wrap { max-width: 1120px; margin: 0 auto; }
+  header.page { margin-bottom: 32px; }
+  header.page p.eyebrow { margin: 0 0 8px; color: var(--primary-deep); font-weight: 500; font-size: 13px; letter-spacing: .02em; }
+  header.page h1 { font-family: var(--font-display); font-weight: 600; color: var(--ink); font-size: 32px; line-height: 1.3; margin: 0 0 12px; }
+  header.page p.lead { margin: 0; color: var(--muted); max-width: 760px; }
+
+  .persona {
+    display: grid;
+    grid-template-columns: 280px 1fr 1fr;
+    background: var(--surface);
+    border: 1px solid var(--hairline);
+    border-radius: 16px;
+    overflow: hidden;
+    margin-bottom: 40px;
+  }
+  /* 왼쪽: 얼굴 자리 + 대표 말 */
+  .side {
+    position: relative;
+    background: linear-gradient(160deg, #e4a283 0%, var(--primary) 55%, var(--primary-deep) 100%);
+    color: #fff;
+    padding: 32px 24px;
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+    gap: 32px;
+    min-height: 520px;
+  }
+  .side.secondary { background: linear-gradient(160deg, #b9b2a6 0%, #8e877b 55%, #6c665c 100%); }
+  .tag { align-self: flex-start; font-size: 12px; font-weight: 500; padding: 4px 10px; border-radius: 9999px; background: rgba(255,255,255,.22); }
+  .avatar { width: 148px; height: 148px; margin: 0 auto; display: block; }
+  .quote {
+    margin: 0;
+    background: rgba(20,20,19,.62);
+    border-radius: 12px;
+    padding: 18px 18px 14px;
+    font-family: var(--font-display);
+    font-size: 16px;
+    line-height: 1.55;
+  }
+  .quote cite { display: block; margin-top: 10px; font-family: var(--font-body); font-style: normal; font-size: 12px; color: rgba(255,255,255,.72); }
+
+  .main, .aside { padding: 32px 28px; }
+  .aside { background: var(--surface-soft); border-left: 1px solid var(--hairline); display: flex; flex-direction: column; gap: 16px; }
+  h2.name { font-family: var(--font-display); font-weight: 600; font-size: 30px; color: var(--ink); margin: 0 0 4px; }
+  .rule { width: 56px; height: 3px; background: var(--primary); border-radius: 2px; margin: 6px 0 16px; }
+  .meta { list-style: none; padding: 0; margin: 0 0 20px; display: grid; gap: 4px; font-size: 14px; }
+  .meta li { display: flex; gap: 8px; align-items: baseline; }
+  .meta b { color: var(--muted); font-weight: 500; min-width: 44px; }
+  h3 { font-family: var(--font-display); font-weight: 600; color: var(--primary-deep); font-size: 19px; margin: 22px 0 8px; }
+  .main h3:first-of-type { margin-top: 0; }
+  p.bio { margin: 0; }
+  ul.list { margin: 0; padding-left: 18px; }
+  ul.list li { margin-bottom: 4px; }
+  .ev { color: var(--muted); font-size: 12px; white-space: nowrap; }
+  .assume { color: var(--warn-ink); font-size: 12px; }
+
+  .box { background: var(--surface); border: 1px solid var(--hairline); border-radius: 12px; padding: 16px 18px; }
+  .box h3 { margin: 0 0 10px; }
+  .box p.note { margin: 10px 0 0; font-size: 12px; color: var(--muted); }
+
+  /* 저장 · 관리 습관: 5칸 점 */
+  .dots { list-style: none; padding: 0; margin: 0; display: grid; gap: 8px; font-size: 14px; }
+  .dots li { display: flex; justify-content: space-between; align-items: center; gap: 12px; }
+  .dots .pips { display: inline-flex; gap: 5px; flex: none; }
+  .dots .pip { width: 11px; height: 11px; border-radius: 50%; background: var(--empty); }
+  .dots .pip.on { background: var(--primary); }
+
+  /* 자주 쓰는 서비스: 글자 칩 (로고는 쓰지 않음) */
+  .chips { display: flex; flex-wrap: wrap; gap: 6px; }
+  .chip { font-size: 13px; padding: 4px 10px; border-radius: 9999px; background: var(--surface-card); color: var(--body); }
+  .chip.assume { background: var(--warn-bg); color: var(--warn-ink); }
+
+  /* 성향: 양끝 막대 */
+  .sliders { display: grid; gap: 12px; }
+  .slider .ends { display: flex; justify-content: space-between; font-size: 13px; color: var(--body); margin-bottom: 4px; }
+  .slider .track { position: relative; height: 8px; border-radius: 9999px; background: var(--empty); }
+  .slider .fill { position: absolute; left: 0; top: 0; bottom: 0; border-radius: 9999px; background: var(--primary); }
+  .slider .knob { position: absolute; top: 50%; width: 16px; height: 16px; margin: -8px 0 0 -8px; border-radius: 50%; background: var(--surface); border: 3px solid var(--primary-deep); }
+  .slider.assume .fill { background: #d9c08a; }
+  .slider.assume .knob { border-color: var(--warn-ink); }
+  .slider .ends span.a { font-size: 11px; color: var(--warn-ink); }
+
+  .moments { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin: 0; padding: 0; list-style: none; }
+  .moments li { background: var(--primary-soft); color: var(--ink); border-radius: 8px; padding: 8px 10px; font-size: 13px; line-height: 1.45; }
+  .secondary-card .moments li { background: var(--warn-bg); color: var(--warn-ink); }
+
+  .warning { background: var(--warn-bg); color: var(--warn-ink); border-radius: 10px; padding: 10px 14px; font-size: 13px; margin-bottom: 18px; }
+
+  footer.notes { color: var(--muted); font-size: 13px; border-top: 1px solid var(--hairline); padding-top: 20px; }
+  footer.notes ul { margin: 8px 0 0; padding-left: 18px; }
+
+  @media (max-width: 960px) {
+    .persona { grid-template-columns: 1fr; }
+    .side { min-height: 0; }
+    .aside { border-left: 0; border-top: 1px solid var(--hairline); }
+  }
+  @media print {
+    body { padding: 0; background: #fff; }
+    .persona { break-inside: avoid; }
+  }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header class="page">
+    <p class="eyebrow">소냐 · 사용자 조사 결과</p>
+    <h1>사용자 페르소나 2명</h1>
+    <p class="lead">설문 43명(선별 통과 37명)과 심층 인터뷰 3명을 바탕으로 만든 가상 인물입니다. 이름 · 나이 · 사는 곳은 지어낸 것이고, 따옴표 안의 말은 조사에서 실제로 나온 말입니다. 노란색은 근거 없이 더한 <b>가정</b>입니다. 근거 번호(F)는 03 문서의 조사 사실 카드입니다.</p>
+  </header>
+
+  <!-- 페르소나 1 -->
+  <article class="persona" aria-label="주 페르소나 한하윤">
+    <div class="side">
+      <span class="tag">주 페르소나 · 근거 강함</span>
+      <svg class="avatar" viewBox="0 0 148 148" role="img" aria-label="한하윤 얼굴 그림 자리">
+        <circle cx="74" cy="74" r="74" fill="rgba(255,255,255,.18)"/>
+        <path d="M38 70c0-24 16-40 36-40s36 16 36 40v34H38z" fill="#3b2a22"/>
+        <circle cx="74" cy="72" r="26" fill="#f6d7c3"/>
+        <path d="M48 66c4-16 14-24 26-24s22 8 26 24c-10-6-20-10-26-18-6 8-16 12-26 18z" fill="#3b2a22"/>
+        <circle cx="65" cy="74" r="2.6" fill="#3b2a22"/><circle cx="83" cy="74" r="2.6" fill="#3b2a22"/>
+        <path d="M66 84c4 4 12 4 16 0" stroke="#b05a3e" stroke-width="2.5" fill="none" stroke-linecap="round"/>
+        <path d="M30 148c4-26 22-40 44-40s40 14 44 40z" fill="#faf9f5"/>
+        <path d="M60 110l14 14 14-14" stroke="#cc785c" stroke-width="3" fill="none"/>
+      </svg>
+      <blockquote class="quote">
+        "저장했을 때 이걸 어떻게 해야지라는 목적성이 조금 더 강하면 찾아보게 되는 것 같아요."
+        <cite>인터뷰 참가자 A의 말 (12:26)</cite>
+      </blockquote>
+    </div>
+
+    <div class="main">
+      <h2 class="name">한하윤</h2>
+      <div class="rule"></div>
+      <ul class="meta">
+        <li><b>나이</b> 27</li>
+        <li><b>직업</b> 취업 준비 중 (부트캠프 수강, IT 직무 준비)</li>
+        <li><b>사는 곳</b> 서울</li>
+      </ul>
+
+      <h3>소개</h3>
+      <p class="bio">평일 9시~6시 부트캠프에서 공부하고, 저녁엔 프로젝트와 지원서를 챙긴다. 홈트 · 자세 교정, 주말 여행, AI 소식도 함께 챙긴다. 정보는 주로 인스타그램에서 얻고, "해 봐야겠다" 싶으면 바로 저장한다. 저장한 것은 컬렉션으로 나눠 두지만 일부러 열어 보는 일은 거의 없다. 할 일은 머릿속에, 마감일만 휴대폰 캘린더에 적는다. <span class="ev">F7 F8 F9 F26 F34</span></p>
+
+      <h3>목표</h3>
+      <ul class="list">
+        <li>면접 · 공모전 마감 전에 저장해 둔 자료를 바로 꺼내 쓰고 싶다 <span class="ev">F13</span></li>
+        <li>저장해 둔 운동 영상을 실제로 따라 해서 몸을 챙기고 싶다 <span class="ev">F12</span></li>
+        <li>꾸준히 하고 있다는 걸 눈으로 확인하고 싶다. 출결 앱에서 빠진 날이 적은 걸 볼 때처럼 <span class="ev">F29</span></li>
+      </ul>
+
+      <h3>불편</h3>
+      <ul class="list">
+        <li>2시간 들여 정리했는데, 그 뒤로도 다시 열지 않는다 <span class="ev">F8 F9</span></li>
+        <li>무엇을 왜 저장했는지 잊어서, 무엇부터 볼지 모르겠다 <span class="ev">F2 F4</span></li>
+        <li>저장 목록을 열면 릴스로 빠지거나 로딩이 길어 넘어간다 <span class="ev">F19</span></li>
+        <li>다이어리는 잘 쓰려다 쓰는 것 자체가 부담이 되어 그만뒀다 <span class="ev">F22</span></li>
+      </ul>
+    </div>
+
+    <div class="aside">
+      <div class="box">
+        <h3>다시 열게 되는 순간</h3>
+        <ul class="moments">
+          <li>저장한 가게 근처를 지날 때</li>
+          <li>허리가 아파 운동이 필요할 때</li>
+          <li>자기소개서 · 면접 · 마감 직전</li>
+          <li>공유할 곳(슬랙 방)이 생겼을 때</li>
+        </ul>
+        <p class="note">F11 F12 F13 · 정해 둔 요일이 아니라 상황이 생길 때 연다</p>
+      </div>
+
+      <div class="box">
+        <h3>저장 · 관리 습관</h3>
+        <ul class="dots" id="dots-1"></ul>
+        <p class="note">5칸 = 자주 씀 · 설문 취업 준비 중 17명과 인터뷰 3명 기준</p>
+      </div>
+
+      <div class="box">
+        <h3>자주 쓰는 서비스</h3>
+        <div class="chips">
+          <span class="chip">인스타그램</span><span class="chip">카카오톡</span><span class="chip">유튜브</span><span class="chip">휴대폰 캘린더</span><span class="chip">AI 채팅 도구</span>
+        </div>
+      </div>
+
+      <div class="box">
+        <h3>성향</h3>
+        <div class="sliders" id="sliders-1"></div>
+      </div>
+    </div>
+  </article>
+
+  <!-- 페르소나 2 -->
+  <article class="persona secondary-card" aria-label="보조 페르소나 박준호">
+    <div class="side secondary">
+      <span class="tag">보조 페르소나 · 근거 약함</span>
+      <svg class="avatar" viewBox="0 0 148 148" role="img" aria-label="박준호 얼굴 그림 자리">
+        <circle cx="74" cy="74" r="74" fill="rgba(255,255,255,.18)"/>
+        <circle cx="74" cy="72" r="26" fill="#efcfb8"/>
+        <path d="M47 66c2-18 13-26 27-26s25 8 27 26c-8-8-18-10-27-10s-19 2-27 10z" fill="#2a2622"/>
+        <circle cx="65" cy="74" r="2.6" fill="#2a2622"/><circle cx="83" cy="74" r="2.6" fill="#2a2622"/>
+        <path d="M67 85h14" stroke="#8a4a36" stroke-width="2.5" stroke-linecap="round"/>
+        <path d="M30 148c4-26 22-40 44-40s40 14 44 40z" fill="#3d3d3a"/>
+        <path d="M66 108l8 22 8-22" fill="#faf9f5"/>
+        <path d="M72 112h4l1 18h-6z" fill="#cc785c"/>
+      </svg>
+      <blockquote class="quote">
+        "언젠가 하겠지 하다가 까먹음"
+        <cite>설문 주관식, 직장인 응답</cite>
+      </blockquote>
+    </div>
+
+    <div class="main">
+      <h2 class="name">박준호</h2>
+      <div class="rule"></div>
+      <ul class="meta">
+        <li><b>나이</b> 31 <span class="assume">(가정)</span></li>
+        <li><b>직업</b> 직장인, 마케팅 4년 차 <span class="assume">(직무는 가정)</span></li>
+        <li><b>사는 곳</b> 경기, 서울로 출퇴근 <span class="assume">(가정)</span></li>
+      </ul>
+      <p class="warning">직장인은 인터뷰하지 못해 설문 14명의 경향에 가정을 더해 만들었습니다. 고객여정 · 요구사항은 하윤을 기준으로 하고, 준호는 "직장인이라면 어디서 다를까"를 확인하는 데만 씁니다.</p>
+
+      <h3>소개</h3>
+      <p class="bio">평일엔 일에 쫓기고, 퇴근 후와 주말에 이직 준비 공부, 재테크, 운동을 챙기려 한다. 출퇴근길에 휴대폰으로 보다가 쓸 만한 건 '나에게 보내기'로 보내 둔다. 저장하는 곳은 한두 곳뿐이다. 최근 한 달 동안 저장한 것을 실제로 해 본 적이 없다. <span class="ev">F34 F38 · 설문 q3 직장인</span></p>
+
+      <h3>목표</h3>
+      <ul class="list">
+        <li>바쁜 평일에도 이직 준비 공부를 조금씩 이어 가고 싶다 <span class="assume">(가정)</span></li>
+        <li>저장해 둔 운동 · 레시피를 주말에 한 번이라도 해 보고 싶다 <span class="ev">설문 주관식</span></li>
+        <li>따로 시간을 들여 정리하지 않고도 놓치지 않고 싶다 <span class="ev">F21</span></li>
+      </ul>
+
+      <h3>불편</h3>
+      <ul class="list">
+        <li>"언젠가" 하려고 저장하지만 언제 할지 정하지 않아 잊는다 <span class="ev">F38</span></li>
+        <li>일이 바빠 저장한 것을 꺼낼 틈이 없다 <span class="ev">설문 주관식</span></li>
+        <li>관리 앱은 매번 적는 게 귀찮아 그만뒀다 <span class="ev">F21</span></li>
+      </ul>
+    </div>
+
+    <div class="aside">
+      <div class="box">
+        <h3>다시 열게 되는 순간</h3>
+        <ul class="moments">
+          <li>주말 아침, 할 일이 비었을 때</li>
+          <li>출퇴근길에 시간이 남을 때</li>
+        </ul>
+        <p class="note"><span class="assume">가정 · 직장인 인터뷰로 확인 필요</span></p>
+      </div>
+
+      <div class="box">
+        <h3>저장 · 관리 습관</h3>
+        <ul class="dots" id="dots-2"></ul>
+        <p class="note">5칸 = 자주 씀 · 설문 직장인 14명 기준</p>
+      </div>
+
+      <div class="box">
+        <h3>자주 쓰는 서비스</h3>
+        <div class="chips">
+          <span class="chip">카카오톡</span><span class="chip">유튜브</span><span class="chip assume">인스타그램 (가정)</span><span class="chip assume">회사 캘린더 (가정)</span>
+        </div>
+      </div>
+
+      <div class="box">
+        <h3>성향</h3>
+        <div class="sliders" id="sliders-2"></div>
+      </div>
+    </div>
+  </article>
+
+  <footer class="notes">
+    <b>읽는 법</b>
+    <ul>
+      <li>근거와 숫자는 <code>research/personas.md</code>, 조사 사실 카드는 <code>03-research-fact-grouping-insights.md</code>에 있습니다.</li>
+      <li>얼굴은 실제 인물이 아닌 그림이고, 서비스는 로고 대신 이름으로만 적었습니다.</li>
+      <li>여기서 "페르소나"는 UX의 사용자 페르소나입니다. 서비스 안의 큰 단위는 "자아"라고 부릅니다.</li>
+    </ul>
+  </footer>
+</div>
+
+<script>
+  // 내용은 research/personas.md와 같게 유지합니다.
+  const habits = {
+    'dots-1': [
+      ['인스타그램 저장 · 컬렉션', 5], ["메신저 '나에게 보내기'", 4], ['스크린샷', 4],
+      ['브라우저 북마크', 3], ['휴대폰 캘린더 (마감일만)', 2], ['노트 앱', 1]
+    ],
+    'dots-2': [
+      ["메신저 '나에게 보내기'", 5], ['스크린샷', 3], ['휴대폰 메모', 2],
+      ['브라우저 북마크', 1], ['노트 앱', 1]
+    ]
+  };
+  // [왼쪽, 오른쪽, 오른쪽으로 기운 정도 %, 가정 여부]
+  const traits = {
+    'sliders-1': [
+      ['계획을 세운다', '그때그때 한다', 70, false],
+      ['꼼꼼히 기록한다', '머릿속에 둔다', 80, false],
+      ['대충 한다', '완벽하게 하려 한다', 70, false],
+      ['혼자 챙긴다', '함께 나눈다', 55, false]
+    ],
+    'sliders-2': [
+      ['계획을 세운다', '그때그때 한다', 60, false],
+      ['꼼꼼히 기록한다', '머릿속에 둔다', 75, false],
+      ['대충 한다', '완벽하게 하려 한다', 40, true],
+      ['혼자 챙긴다', '함께 나눈다', 35, true]
+    ]
+  };
+  for (const [id, rows] of Object.entries(habits)) {
+    document.getElementById(id).innerHTML = rows.map(([label, n]) =>
+      `<li><span>${label}</span><span class="pips" role="img" aria-label="5점 중 ${n}점">` +
+      Array.from({ length: 5 }, (_, i) => `<span class="pip${i < n ? ' on' : ''}"></span>`).join('') +
+      `</span></li>`).join('');
+  }
+  for (const [id, rows] of Object.entries(traits)) {
+    document.getElementById(id).innerHTML = rows.map(([l, r, v, a]) =>
+      `<div class="slider${a ? ' assume' : ''}" role="img" aria-label="${l}와 ${r} 사이, ${r} 쪽으로 ${v}%${a ? ' (가정)' : ''}">` +
+      `<div class="ends"><span>${l}</span><span>${r}${a ? ' <span class="a">가정</span>' : ''}</span></div>` +
+      `<div class="track"><div class="fill" style="width:${v}%"></div><div class="knob" style="left:${v}%"></div></div></div>`
+    ).join('');
+  }
+</script>
+</body>
+</html>
