@@ -284,6 +284,7 @@ pre.json{margin:0;font:var(--t-cap)/1.5 monospace;white-space:pre-wrap;backgroun
       <button class="btn sm" data-a="reset">처음부터 (예시 도서관)</button>
       <button class="btn sm" data-a="onboard">처음 쓰는 사람으로 시작</button>
       <button class="btn sm" data-a="news">도서관 소식</button>
+      <button class="btn sm" data-a="nextDay">하루 지나기</button>
       <button class="btn sm" data-a="jumpNotify">알림 미리 보기</button>
       <button class="btn sm" data-a="errors">오류 상황 보기</button>
     </div>
@@ -296,7 +297,7 @@ pre.json{margin:0;font:var(--t-cap)/1.5 monospace;white-space:pre-wrap;backgroun
 {
 const PORTRAIT='assets/sonia-portrait.png';
 /* ---------- 조정 값 (설정) ---------- */
-const CFG={recMax:3,maxShelves:3,aiModel:'gpt-4o-mini',aiTimeout:15000,stageAt:[0,3,6,10],libAt:[0,5,10,15,25,40],stages:['작은 책꽂이','책장','이름표와 조명','열람 코너']};
+const CFG={recMax:3,laterDays:3,skipAsk:3,startDate:'2026-12-22',maxShelves:3,aiModel:'gpt-4o-mini',aiTimeout:15000,stageAt:[0,3,6,10],libAt:[0,5,10,15,25,40],stages:['작은 책꽂이','책장','이름표와 조명','열람 코너']};
 const WHEN=[['요일 · 시간','금요일 저녁 8시'],['그 근처에 갈 때','회사 근처에 갈 때'],['마감 전','이번 달 말일 전']];
 const W=384,H=232;
 
@@ -361,14 +362,14 @@ const fresh=()=>({
     {id:'s5',title:'장보기 목록 만들기',type:'링크',src:'https://example.com/grocery',date:'11/22',where:'shelf',branch:'할 일',shelf:'cook',tasks:[{t:'이번 주 장보기 목록 쓰기',done:true}],summary:[]},
     {id:'s6',title:'냉장고 정리법',type:'링크',src:'https://example.com/fridge',date:'11/25',where:'shelf',branch:'지식',shelf:'cook',tasks:[],summary:['자주 먹는 것은 눈높이에','소스는 문 칸에 모은다']}
   ],
-  recs:['n6:0','n7:0','n8'],later:[],week:{study:1,work:2,cook:0},
+  recs:['n6:0','n7:0','n8'],later:[],skip:{n6:2},skipToday:[],day:0,week:{study:1,work:2,cook:0},
   log:[['어제 21:10','「토익 LC 파트3 공략」을 할 일 2개로 나눠 새로운 도서에 꽂았어요'],['어제 21:12','제목을 못 읽은 링크 1개는 서가 미정으로 두었어요'],['오늘 07:00','요리 서가가 한동안 조용해서 불을 잠시 꺼 뒀어요'],['오늘 08:00','새로운 도서에서 오늘 추천 3개를 골랐어요']],
   cardShelf:'work',busy:false
 });
 
 function emptyLib(kinds,lib,son){const f=fresh();return {...f,libName:lib||f.libName,sName:son||f.sName,
   shelves:kinds.slice(0,CFG.maxShelves).map((k,i)=>({id:SLOTS[i],kind:k,name:KINDS[k].name,color:KINDS[k].color,wall:KINDS[k].wall,rug:KINDS[k].rug,stamps:[],lit:true,stored:false,wiki:`# ${KINDS[k].name} 위키\n\n(아직 정리한 내용이 없어요. 서가의 책에서 "위키에 기록"을 눌러 보세요)\n`})),
-  books:[],recs:[],later:[],week:{},log:[[nowLabel(),'도서관을 열었어요']],cardShelf:SLOTS[0]};}
+  books:[],recs:[],later:[],skip:{},skipToday:[],day:0,week:{},log:[[nowLabel(),'도서관을 열었어요']],cardShelf:SLOTS[0]};}
 /* 이 브라우저에만 두는 값 (AI 키). 저장소 · 내보내기 · 소냐 폴더에 넣지 않음 */
 const kv={m:{},get(k){try{return localStorage.getItem(k)}catch(e){return this.m[k]??null}},set(k,v){try{localStorage.setItem(k,v)}catch(e){this.m[k]=v}},del(k){try{localStorage.removeItem(k)}catch(e){}delete this.m[k];}};
 /* AI 제공자: 지금 구현은 OpenAI(사용자 키로 브라우저에서 직접). 키가 없거나 실패하면 부르는 쪽이 규칙 결과를 씀 */
@@ -537,6 +538,30 @@ function closeDlg(){clearInterval(typing);$('dlg').innerHTML='';}
 function recOk(k){const [bid,i]=k.split(':');const b=book(bid);if(!b||b.where!=='new')return false;return i===undefined?b.branch==='지식':!b.tasks[+i]?.done;}
 function validRecs(){S.recs=S.recs.filter(recOk);return S.recs;}
 function candidates(){const out=[];newBooks().forEach(b=>{if(b.unreadable)return;if(b.branch==='지식')out.push(b.id);else{const i=b.tasks.findIndex(t=>!t.done);if(i>=0)out.push(b.id+':'+i);}});return out;}
+/* 추천 규칙: 오늘 넘긴 것(다른 거)은 내일부터, 나중에 미룬 것은 정한 날부터 다시 고름 */
+function recState(){S.later=(S.later||[]).filter(x=>x&&typeof x==='object');S.skip=S.skip||{};S.skipToday=S.skipToday||[];S.day=S.day||0;}
+const dayLabel=d=>{const t=new Date(CFG.startDate+'T00:00:00');t.setDate(t.getDate()+d);return `${t.getMonth()+1}/${t.getDate()}`;};
+const deferred=k=>S.later.some(x=>x.k===k&&x.until>S.day);
+const laterOf=bid=>S.later.filter(x=>x.k.split(':')[0]===bid&&x.until>S.day).map(x=>x.until).sort((a,b)=>a-b)[0];
+function freshPicks(){recState();return candidates().filter(k=>!S.recs.includes(k)&&!S.skipToday.includes(k)&&!deferred(k));}
+function fillRecs(){validRecs();freshPicks().forEach(k=>{if(S.recs.length<CFG.recMax&&!S.recs.includes(k))S.recs.push(k);});}
+function skipOther(k){recState();const bid=k.split(':')[0],b=book(bid);
+  S.skip[bid]=(S.skip[bid]||0)+1;S.skipToday.push(k);
+  const c=freshPicks();S.recs=c.length?S.recs.map(x=>x===k?c[0]:x):S.recs.filter(x=>x!==k);
+  addLog(`${qo(b.title)} 오늘은 넘기고 ${c.length?'다른 걸 골랐어요':'더 고를 게 없었어요'}`);renderAll();if($('layer').innerHTML&&!$('layer').querySelector('[aria-label="사서에게 묻기"]'))openNew();
+  if(S.skip[bid]>=CFG.skipAsk){closeWin();say(`${qo(b.title)} ${S.skip[bid]}번 넘기셨어요. 아직 볼 거예요?\n방출해도 되고, 며칠 미뤄 둬도 돼요. 아무 벌칙도 없어요.`,
+    [['아직 볼게요',()=>{S.skip[bid]=0;toast('알겠어요. 다음에 또 골라 올게요.');}],[`${CFG.laterDays}일 미루기`,()=>deferBook(k)],['방출하기',()=>confirmRelease(bid)]]);return;}
+  toast(c.length?'사서가 다른 걸 골라 왔어요. 넘긴 건 내일부터 다시 골라요.':'지금은 더 고를 게 없어요. 넘긴 건 내일부터 다시 골라요.');}
+function deferBook(k){recState();const b=book(k.split(':')[0]);const until=S.day+CFG.laterDays;
+  S.recs=S.recs.filter(x=>x!==k);S.later=S.later.filter(x=>x.k!==k);S.later.push({k,until});
+  addLog(`${qo(b.title)} ${dayLabel(until)}까지 미뤄 뒀어요`);renderAll();if($('layer').innerHTML)openNew();
+  toast(`${dayLabel(until)}에 다시 골라 올게요. 그때까지는 추천하지 않아요.`);}
+function nextDay(){if(busy())return;recState();closeWin();S.day++;S.skipToday=[];
+  const back=S.later.filter(x=>x.until<=S.day&&recOk(x.k)).map(x=>x.k);S.later=S.later.filter(x=>x.until>S.day);
+  S.recs=[];back.forEach(k=>{if(S.recs.length<CFG.recMax)S.recs.push(k);});fillRecs();
+  addLog(`${dayLabel(S.day)} · 새로운 도서에서 오늘 추천 ${S.recs.length}개를 골랐어요`);renderAll();
+  const bt=back.map(k=>book(k.split(':')[0]).title);
+  say(`하루가 지났어요. 오늘은 ${dayLabel(S.day)}이에요.\n${bt.length?`미뤄 두셨던 ${qo(bt[0])}${bt.length>1?` 외 ${bt.length-1}개를`:''} 다시 골라 왔어요.`:'새로운 도서에서 오늘 해 볼 만한 걸 새로 골랐어요.'}`,[['오늘 추천 보기',()=>$('quests').scrollIntoView({behavior:'smooth'})],['계속하기',null]]);}
 function recCard(k){const [bid,i]=k.split(':');const b=book(bid),s=b.shelf&&sh(b.shelf);const tg=s?`<span class="tag">#${esc(tag(s))}</span>`:'<span class="tag none">서가 미정</span>';
   if(i===undefined)return `<div class="q"><div><div class="m">${tg}<span class="bdg know">지식</span>${esc(b.type)} · ${esc(b.date)} 맡김</div><h4>${esc(b.title)}</h4></div>
     <div class="a"><button class="btn pri" data-a="openBook" data-id="${bid}">펼쳐 보기</button><button class="btn" data-a="other" data-k="${k}">다른 거</button><button class="btn" data-a="later" data-k="${k}">나중에</button></div></div>`;
@@ -571,9 +596,9 @@ function renderQuests(){const r=validRecs(),n=newBooks().length;
   <div class="intro"><img src="${PORTRAIT}" alt="" draggable="false"><p>${n?`"새로운 도서 ${n}권 중에서 오늘 해 볼 만한 것을 ${r.length}개만 골라 왔어요. 할 일은 체크하면 해낸 거고, 지식은 펼쳐서 습득하거나 방출할 수 있어요."`:'"새로운 도서가 비어 있어요. 링크나 메모를 맡겨 주시면 오늘 해 볼 만한 걸 골라 올게요."'}</p></div>
   ${r.length?r.map(recCard).join(''):emptyRecs()}${askRow()}
   <button class="btn" data-a="newBooks" style="width:100%;margin-top:4px">새로운 도서 모두 보기 (${n})</button>`;}
-function emptyRecs(){const n=newBooks().length,c=candidates().filter(x=>!S.recs.includes(x));
+function emptyRecs(){const n=newBooks().length,c=freshPicks();
   if(!n)return stateBox('empty','[ ]',S.books.length?'새로운 도서가 비었어요':'아직 맡긴 자료가 없어요',S.books.length?'맡긴 자료를 모두 해내거나 습득했어요. 새 링크를 맡기면 사서가 다시 골라 올게요.':'저장만 해 두고 잊은 링크가 있다면 첫 책으로 맡겨 보세요. 오늘 해 볼 만한 걸 골라 드릴게요.',`<button class="btn pri" data-a="capture">＋ ${esc(S.sName)}에게 맡기기</button>`);
-  return stateBox('empty','[ ]','오늘 고른 건 다 봤어요',`새로운 도서에 ${n}권이 더 있어요. 더 하고 싶으면 하나 더 골라 올게요.`,`${c.length?'<button class="btn pri" data-a="morePick">하나 더 골라 줘요</button>':''}<button class="btn" data-a="newBooks">새로운 도서 보기</button>`);}
+  return stateBox('empty','[ ]','오늘 고른 건 다 봤어요',`새로운 도서에 ${n}권이 더 있어요. ${c.length?'더 하고 싶으면 하나 더 골라 올게요.':'오늘 넘기거나 미룬 것뿐이라, 내일 다시 골라 올게요.'}`,`${c.length?'<button class="btn pri" data-a="morePick">하나 더 골라 줘요</button>':''}<button class="btn" data-a="newBooks">새로운 도서 보기</button>`);}
 function askRow(){return AI.on()?`<button class="btn acc" data-a="ask" style="width:100%;margin:0 0 8px">사서에게 묻기 · 오늘 상황에 맞게 골라 줘요</button>`
   :`<p style="margin:0 0 8px;font-size:var(--t-cap);color:var(--sub)">AI 도움(내 OpenAI API 키)을 켜면 오늘 상황을 말하고 사서에게 골라 달라고 할 수 있어요. <button class="btn sm" data-a="settings" data-tab2="ai">AI 도움 켜기</button></p>`;}
 function renderCard(newIdx){
@@ -675,7 +700,7 @@ function openNew(){
   `<h5>오늘 추천 (${r.length})</h5>${r.length?r.map(recCard).join(''):emptyRecs()}
   ${all.length?`<h5>모든 새로운 도서</h5><div class="sel">${[['all','전체'],['할 일','할 일'],['지식','지식']].map(([k,v])=>`<button data-nbf="${k}" aria-pressed="${nbFilter===k}">${v}</button>`).join('')}</div>
   <div class="list">${list.length?list.map(b=>{const s=b.shelf&&sh(b.shelf),done=b.tasks.filter(t=>t.done).length;
-    return `<button class="li" data-a="openBook" data-id="${b.id}"><span class="bdg ${b.branch==='할 일'?'todo':'know'}">${b.branch}</span><div class="t">${esc(b.title)}<small>${esc(b.type)} · ${esc(b.date)} 맡김${b.branch==='할 일'?` · ${done}/${b.tasks.length} 해냄`:''}</small></div>${s?`<span class="tag">#${esc(tag(s))}</span>`:'<span class="tag none">서가 미정</span>'}</button>`}).join('')
+    return `<button class="li" data-a="openBook" data-id="${b.id}"><span class="bdg ${b.branch==='할 일'?'todo':'know'}">${b.branch}</span><div class="t">${esc(b.title)}<small>${esc(b.type)} · ${esc(b.date)} 맡김${b.branch==='할 일'?` · ${done}/${b.tasks.length} 해냄`:''}${laterOf(b.id)!==undefined?` · ${dayLabel(laterOf(b.id))}에 다시 추천`:''}${(S.skip||{})[b.id]?` · ${S.skip[b.id]}번 넘김`:''}</small></div>${s?`<span class="tag">#${esc(tag(s))}</span>`:'<span class="tag none">서가 미정</span>'}</button>`}).join('')
     :`<div class="li" style="justify-content:center;color:var(--sub)">${nbFilter} 갈래의 새로운 도서가 없어요</div>`}</div>`:''}`,true);
 }
 function openBook(id){
@@ -784,7 +809,7 @@ function fileOf(key){const [k,id]=key.split(':');
   if(k==='book'){const b=book(id);if(!b)return null;const s=b.shelf&&sh(b.shelf);const dir=b.where==='new'?'새로운 도서':(s.stored?'창고/'+s.name:s.name);return {name:b.title+'.md',path:`${dir}/${b.title}.md`,text:bookMd(b),edit:true,save:v=>{b.md=v;}};}
   if(k==='wiki'){const s=sh(id);return {name:'_위키.md',path:`${s.stored?'창고/':''}${s.name}/_위키.md`,text:s.wiki,edit:true,save:v=>{s.wiki=v;}};}
   if(id==='stamps')return {name:'stamps.json',path:'.sonia/stamps.json',text:JSON.stringify({schemaVersion:1,shelves:S.shelves.map(s=>({id:s.id,stamps:s.stamps,stage:lvOf(s)+1}))},null,2),edit:false};
-  return {name:'settings.json',path:'.sonia/settings.json',text:JSON.stringify({schemaVersion:1,libraryName:S.libName,librarianName:S.sName,shelves:S.shelves.map(s=>({id:s.id,name:s.name,lit:s.lit,stored:s.stored})),todayPicksPerDay:CFG.recMax,ai:{enabled:false,note:'API 키는 이 브라우저에만 두고 이 파일에 쓰지 않음'}},null,2),edit:false};}
+  return {name:'settings.json',path:'.sonia/settings.json',text:JSON.stringify({schemaVersion:1,libraryName:S.libName,librarianName:S.sName,shelves:S.shelves.map(s=>({id:s.id,name:s.name,lit:s.lit,stored:s.stored})),todayPicksPerDay:CFG.recMax,laterDays:CFG.laterDays,askAfterSkips:CFG.skipAsk,recommend:{day:S.day||0,skipped:S.skip||{},later:S.later||[]},ai:{enabled:false,note:'API 키는 이 브라우저에만 두고 이 파일에 쓰지 않음'}},null,2),edit:false};}
 function openFolder(key){
   if(key)curFile=key;if(!curFile||!fileOf(curFile))curFile='wiki:work';const f=fileOf(curFile);
   const fb=(k,label)=>`<button data-file="${k}" aria-current="${k===curFile}">📄 ${esc(label)}</button>`;
@@ -882,11 +907,11 @@ function importText(text,name){
 let newsKept=[];
 function openNews(){
   const open=S.shelves.filter(s=>!s.stored),dark=open.filter(s=>!s.lit);
-  const old=newBooks().filter(b=>!newsKept.includes(b.id)).sort((a,b)=>a.date.localeCompare(b.date)).slice(0,2);
+  const old=newBooks().filter(b=>!newsKept.includes(b.id)).sort((a,b)=>((S.skip||{})[b.id]||0)-((S.skip||{})[a.id]||0)||a.date.localeCompare(b.date)).slice(0,2);
   win('도서관 소식 · 이번 주',sayBox('지난 일주일 도서관 소식이에요. 읽기만 해도 돼요.')+
   `<h5>이번 주 찍힌 도장</h5><div class="list">${open.map(s=>`<div class="li"><i style="width:10px;height:10px;flex:none;background:${s.lit?s.color:'#52443c'}"></i><div class="t">${esc(s.name)}<small>LV.${lvOf(s)+1} ${CFG.stages[lvOf(s)]} · 도장 모두 ${s.stamps.length}개${s.lit?'':' · 불 꺼짐'}</small></div><b style="font:var(--t-body) var(--px)">+${(S.week||{})[s.id]||0}</b></div>`).join('')}</div>`+
   (dark.length?`<h5>불 꺼진 서가</h5>${dark.map(s=>`<div class="q"><div><h4>${esc(s.name)}</h4><div class="m">한동안 조용했어요. 책 · 도장 · 단계는 그대로예요.</div></div><div class="a"><button class="btn" data-a="store" data-id="${s.id}">창고에 보관하기</button><button class="btn" data-a="closeWin">그대로 둘게요</button></div></div>`).join('')}`:'')+
-  `<h5>오래 남은 새로운 도서</h5>${old.length?old.map(b=>`<div class="q"><div><div class="m">${b.shelf&&sh(b.shelf)?`<span class="tag">#${esc(tag(sh(b.shelf)))}</span>`:'<span class="tag none">서가 미정</span>'}${esc(b.date)} 맡김</div><h4>${esc(b.title)}</h4><div class="m">아직 볼 거예요?</div></div><div class="a"><button class="btn pri" data-a="keep" data-id="${b.id}">볼게요</button><button class="btn" data-a="release" data-id="${b.id}">방출하기</button></div></div>`).join('')
+  `<h5>오래 남은 새로운 도서</h5>${old.length?old.map(b=>`<div class="q"><div><div class="m">${b.shelf&&sh(b.shelf)?`<span class="tag">#${esc(tag(sh(b.shelf)))}</span>`:'<span class="tag none">서가 미정</span>'}${esc(b.date)} 맡김${(S.skip||{})[b.id]?` · ${S.skip[b.id]}번 넘김`:''}</div><h4>${esc(b.title)}</h4><div class="m">아직 볼 거예요?</div></div><div class="a"><button class="btn pri" data-a="keep" data-id="${b.id}">볼게요</button><button class="btn" data-a="release" data-id="${b.id}">방출하기</button></div></div>`).join('')
     :stateBox('ok','✓','오래 남은 책이 없어요','새로운 도서를 잘 챙기고 계세요.')}`);}
 
 /* 사서에게 묻기 (AI 도움을 켰을 때) */
@@ -974,8 +999,9 @@ document.addEventListener('click',e=>{
   else if(a==='saveNames'){const v=x=>x.value.trim();S.libName=v($('nLib'))||S.libName;S.sName=v($('nSon'))||S.sName;document.querySelectorAll('[data-sname]').forEach(x=>{const s=sh(x.dataset.sname);if(v(x))s.name=v(x);});S.books.forEach(b=>{if(b.md)b.md=b.md;});addLog('도서관 · 사서 · 서가 이름을 바꿨어요');closeWin();renderAll();toast('이름을 바꿨어요.');}
   else if(a==='saveShelfName'){const s=sh(id),v=$('shelfName').value.trim();if(v){s.name=v;addLog(`서가 이름을 ${v}로 바꿨어요`);renderAll();openShelf(id);toast('서가 이름을 바꿨어요.');}}
   else if(a==='openBook')openBook(id);
-  else if(a==='other'){const k=el.dataset.k;const c=candidates().filter(x=>!S.recs.includes(x)&&!S.later.includes(x));if(!c.length){toast('지금은 더 고를 게 없어요.');return;}S.recs=S.recs.map(x=>x===k?c[0]:x);S.later.push(k);renderAll();if($('layer').innerHTML)openNew();toast('사서가 다른 걸 골라 왔어요.');}
-  else if(a==='later'){const k=el.dataset.k;S.recs=S.recs.filter(x=>x!==k);S.later.push(k);renderAll();if($('layer').innerHTML)openNew();toast('며칠 뒤에 다시 골라 올게요.');}
+  else if(a==='other')skipOther(el.dataset.k);
+  else if(a==='later')deferBook(el.dataset.k);
+  else if(a==='nextDay')nextDay();
   else if(a==='check')check(id,i);
   else if(a==='when'){whenPick=-1;openWhen(id,i);}
   else if(a==='whenSet'){const t2=book(id).tasks[i];if(whenPick>=0)t2.when=WHEN[whenPick][1];if(book(id).md)book(id).md=null;closeWin();renderAll();toast(`'${t2.when}'에 맞춰 알려 드릴게요.`);}
@@ -997,11 +1023,11 @@ document.addEventListener('click',e=>{
   else if(a==='export')exportNow();
   else if(a==='saveValues'){CFG.recMax=+$('vRec').value;S.recs=validRecs().slice(0,CFG.recMax);renderAll();closeWin();toast(`하루 오늘 추천을 ${CFG.recMax}개로 바꿨어요.`);}
   else if(a==='retry'){closeWin();const f=retryFn;retryFn=null;f&&f();}
-  else if(a==='morePick'){const c=candidates().filter(x=>!S.recs.includes(x)&&!S.later.includes(x));const c2=c.length?c:candidates().filter(x=>!S.recs.includes(x));if(!c2.length){toast('지금은 더 고를 게 없어요.');return;}S.recs.push(c2[0]);S.later=S.later.filter(x=>x!==c2[0]);renderAll();if($('layer').innerHTML)closeWin();toast('사서가 하나 더 골라 왔어요.');$('quests').scrollIntoView({behavior:'smooth'});}
+  else if(a==='morePick'){const c=freshPicks();const c2=c.length?c:candidates().filter(x=>!S.recs.includes(x));if(!c2.length){toast('지금은 더 고를 게 없어요.');return;}S.recs.push(c2[0]);S.later=S.later.filter(x=>x.k!==c2[0]);S.skipToday=S.skipToday.filter(x=>x!==c2[0]);renderAll();if($('layer').innerHTML)closeWin();toast('사서가 하나 더 골라 왔어요.');$('quests').scrollIntoView({behavior:'smooth'});}
   else if(a==='ask'){askState=null;askText='';openAsk();}
   else if(a==='askGo')askGo();
   else if(a==='news')openNews();
-  else if(a==='keep'){newsKept.push(id);toast('그대로 둘게요. 다음 소식에서는 묻지 않을게요.');openNews();}
+  else if(a==='keep'){newsKept.push(id);if(S.skip)S.skip[id]=0;toast('그대로 둘게요. 다음 소식에서는 묻지 않을게요.');openNews();}
   else if(a==='onboard'){ob=null;openOnboard();}
   else if(a==='obNext')obNext(!!el.dataset.skip);
   else if(a==='obBack'){obSync();ob.step--;openOnboard();}
@@ -1019,7 +1045,7 @@ document.addEventListener('click',e=>{
   else if(a==='tdel'||a==='tsave'){const b=book(id);document.querySelectorAll('[data-tedit]').forEach(x=>{const v=x.value.trim();if(v)b.tasks[+x.dataset.tedit].t=v;});
     if(a==='tdel'){if(b.tasks.filter(t=>!t.done).length<=1){toast('할 일이 하나는 있어야 해요. 필요 없으면 방출해 주세요.',true);return;}b.tasks.splice(i,1);}
     else{const nv=$('tnew')?.value.trim();if(nv)b.tasks.push({t:nv,when:'이번 주말',done:false});editTasks=null;addLog(`「${b.title}」의 할 일을 고쳤어요`);toast('할 일을 고쳤어요.');}
-    b.md=null;S.recs=S.recs.filter(k=>k.split(':')[0]!==b.id);S.later=S.later.filter(k=>k.split(':')[0]!==b.id);const i0=b.tasks.findIndex(t=>!t.done);if(i0>=0&&S.recs.length<CFG.recMax)S.recs.push(b.id+':'+i0);renderAll();openBook(id);}
+    b.md=null;S.recs=S.recs.filter(k=>k.split(':')[0]!==b.id);recState();S.later=S.later.filter(x=>x.k.split(':')[0]!==b.id);S.skipToday=S.skipToday.filter(k=>k.split(':')[0]!==b.id);const i0=b.tasks.findIndex(t=>!t.done);if(i0>=0&&S.recs.length<CFG.recMax)S.recs.push(b.id+':'+i0);renderAll();openBook(id);}
   else if(a==='jumpNotify'){const k=validRecs().find(x=>x.includes(':'))||candidates().find(x=>x.includes(':'));if(!k){toast('알림을 볼 할 일이 없어요.');return;}const [b2,i2]=k.split(':');openNotify(b2,+i2);}
 });
 document.addEventListener('change',e=>{const r=e.target.closest('[data-retag]');if(r){const b=book(r.dataset.retag);setShelf(b,r.value);addLog(`「${b.title}」의 꽂을 곳을 ${r.value?'#'+tag(sh(r.value)):'서가 미정'}으로 바꿨어요`);renderAll();}});
