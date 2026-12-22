@@ -2,7 +2,9 @@ import { useEffect, useRef, useState } from 'preact/hooks';
 import { CFG, TEXT } from '../config';
 import { dayLabel } from '../domain/dates';
 import { absorb, completeTask, libLevel, type GrowthResult } from '../domain/growth';
-import { book, newBooks, releaseItem, setStored, shelf } from '../domain/library';
+import { appendWiki, EditError, editTasks, moveItem, reclassify, setWhen, setWiki } from '../domain/edit';
+import { book, newBooks, releaseItem, renameShelf, setStored, shelf } from '../domain/library';
+import { wikiSection } from '../domain/markdown';
 import { deferPick, freshPicks, keepItem, pickOneMore, refreshDay, skipPick } from '../domain/recommend';
 import type { Item, Library } from '../domain/schema';
 import { textFromDrop } from '../adapters/drop-capture';
@@ -12,13 +14,16 @@ import { CaptureWindow, type CaptureSubmit } from './CaptureWindow';
 import { Dialog, type Say } from './Dialog';
 import { newId, today } from './env';
 import { draw, H, hit, W } from './map';
-import { BookWindow, ConfirmRelease } from './BookWindow';
+import { BookWindow, ConfirmRelease, type BookHandlers } from './BookWindow';
 import { LevelUp } from './LevelUp';
 import { NewBooks } from './NewBooks';
 import { RecCard, type RecHandlers } from './RecCard';
-import { branchName, jo, qo, shelfTag } from './text';
+import { ShelfWindow, StorageWindow, type ShelfHandlers, type ShelfTab } from './ShelfWindow';
+import { branchName, jo, qo, shelfTag, tag } from './text';
 
 const SCALE = 3;
+
+type WinState = { k: 'new' } | { k: 'book'; id: string } | { k: 'release'; id: string } | { k: 'levelup'; shelfName: string; from: number; to: number; back: WinState | null } | { k: 'shelf'; id: string; tab?: ShelfTab } | { k: 'storage' };
 
 export function Home({ lib, ai, commit }: { lib: Library; ai: AIProvider; commit: (l: Library) => Promise<boolean> }) {
   const cv = useRef<HTMLCanvasElement>(null);
@@ -27,7 +32,7 @@ export function Home({ lib, ai, commit }: { lib: Library; ai: AIProvider; commit
   const [busy, setBusy] = useState(false);
   const [drag, setDrag] = useState(false);
   const [toast, setToast] = useState('');
-  const [win, setWin] = useState<null | { k: 'new' } | { k: 'book'; id: string } | { k: 'release'; id: string } | { k: 'levelup'; shelfName: string; from: number; to: number }>(null);
+  const [win, setWin] = useState<WinState | null>(null);
   const total = lib.stamps.length;
   const lv = libLevel(total);
   const nextAt = CFG.libAt[lv + 1];
@@ -48,7 +53,7 @@ export function Home({ lib, ai, commit }: { lib: Library; ai: AIProvider; commit
   const ctx = (): Ctx => ({ lib, today: today(), newId, ai });
 
   const aiLine = (n: AiNote, it: Item) =>
-    n === 'failed' ? '\n(AI 도움에 연결하지 못해 제목과 주소로 정했어요)' : n === 'off' && it.type === 'link' && it.branch === 'know' ? '\n(AI 도움이 꺼져 있어 요약은 비워 뒀어요)' : '';
+    n === 'failed' ? '\n(AI 도움에 연결하지 못해 제목과 주소로 정했어요)' : n === 'off' && it.type === 'link' && it.branch === 'know' && !it.unreadable ? '\n(AI 도움이 꺼져 있어 요약은 비워 뒀어요)' : '';
 
   const report = (next: Library, it: Item, n: AiNote) => {
     if (it.unreadable) return setSay({ text: `어느 서가인지 모르겠어요. 서가 미정으로 새로운 도서에 둘게요.\n한 줄만 적어 주시면 다시 분류할게요.${aiLine(n, it)}` });
@@ -129,7 +134,8 @@ export function Home({ lib, ai, commit }: { lib: Library; ai: AIProvider; commit
     else if (!r.stamps.length) setSay({ text: `해냈어요! 꽂을 서가가 정해지면 다음부터 도장을 찍을게요.${left ? ` 할 일 ${left}개가 남았어요.` : ''}` });
     else if (r.shelved) setSay({ text: `${qo(it.title).replace(/을$|를$/, '')}의 할 일을 모두 해냈어요!\n${s!.name}에 꽂고 다 해냄 도장까지 찍었어요.` });
     else setSay({ text: `대출 카드에 도장을 찍었어요.\n${qo(it.title).replace(/을$|를$/, '')}에 할 일 ${left}개가 남았어요. 모두 해내면 ${s!.name}에 꽂을게요.` });
-    if (r.levelUp && s) setWin({ k: 'levelup', shelfName: s.name, from: r.levelUp[0], to: r.levelUp[1] });
+    // LEVEL UP 창을 닫으면 보던 창(자료 펼치기 · 새로운 도서)으로 돌아갑니다
+    if (r.levelUp && s) setWin((w) => ({ k: 'levelup', shelfName: s.name, from: r.levelUp![0], to: r.levelUp![1], back: w?.k === 'levelup' ? w.back : w }));
   };
 
   const check = (itemId: string, i: number) =>
@@ -184,6 +190,76 @@ export function Home({ lib, ai, commit }: { lib: Library; ai: AIProvider; commit
 
   const recH: RecHandlers = { open: (id) => setWin({ k: 'book', id }), check, skip, defer };
 
+  const tidy = (l: Library) => refreshDay(l, today()).lib;
+
+  const bookH: BookHandlers = {
+    check,
+    absorb: doAbsorb,
+    release: (id) => setWin({ k: 'release', id }),
+    move: async (id, shelfId) => {
+      if (!(await commit(tidy(moveItem(lib, id, shelfId))))) return;
+      const s = shelf(lib, shelfId);
+      setToast(s ? `꽂을 곳을 ${jo(tag(s.name), '으로', '로')} 바꿨어요.` : '서가 미정으로 두었어요.');
+    },
+    editTasks: async (id, texts) => {
+      try {
+        if (!(await commit(tidy(editTasks(lib, id, texts))))) return '저장하지 못했어요. 다시 눌러 주세요.';
+        setToast('할 일을 고쳤어요.');
+        return null;
+      } catch (e) {
+        if (e instanceof EditError) return e.message;
+        throw e;
+      }
+    },
+    setWhen: async (id, i, when) => {
+      if (await commit(setWhen(lib, id, i, when))) setToast(when ? `${when}에 할게요. 그때쯤 알려 드릴게요.` : '할 때를 비워 두었어요.');
+    },
+    reclassify: async (id, hint) => {
+      const r = reclassify(lib, id, hint);
+      if (!(await commit(tidy(r.lib)))) return;
+      const s = shelf(r.lib, r.shelfId);
+      setSay({ text: s ? `알겠어요! ${s.name}에 꽂을게요. 할 일을 해내거나 습득하면 서가에 들어가요.` : '아직 어느 서가인지 모르겠어요. 꽂을 곳에서 서가를 직접 골라 주세요.' });
+    },
+    toWiki: async (id) => {
+      const it = book(lib, id);
+      const s = it && shelf(lib, it.shelfId);
+      if (!it || !s) return;
+      if (!(await commit(appendWiki(lib, s.id, id, wikiSection(it, []))))) return;
+      setWin(null);
+      setSay({
+        text: `${s.name} 위키에 ${qo(it.title).replace(/」을$|」를$/, '」')} 요약을 더하고 [[${it.title}]]로 엮어 두었어요.\n위키는 직접 고쳐도 돼요.`,
+        choices: [{ label: '위키 보기', kind: 'pri', run: () => setWin({ k: 'shelf', id: s.id, tab: 'wiki' }) }, { label: '계속하기' }],
+      });
+    },
+  };
+
+  const shelfH: ShelfHandlers = {
+    openBook: (id) => setWin({ k: 'book', id }),
+    saveWiki: async (id, text) => {
+      const ok = await commit(setWiki(lib, id, text));
+      if (ok) setToast('위키를 저장했어요.');
+      return ok;
+    },
+    rename: async (id, name) => {
+      const ok = await commit(renameShelf(lib, id, name));
+      if (ok) setToast(`서가 이름을 ${jo(name, '으로', '로')} 바꿨어요.`);
+      return ok;
+    },
+    store: async (id) => {
+      const s = shelf(lib, id)!;
+      if (!(await commit(setStored(lib, id, true)))) return;
+      setWin(null);
+      setSay({ text: `${jo(s.name, '을', '를')} 창고에 보관했어요. 지도에는 빈 자리로 남고, 도장과 단계는 그대로예요.\n빈 자리를 누르면 언제든 다시 배치할 수 있어요.` });
+    },
+  };
+
+  const placeBack = async (id: string) => {
+    const s = shelf(lib, id)!;
+    if (!(await commit(setStored(lib, id, false)))) return;
+    setWin(null);
+    setSay({ text: `${jo(s.name, '을', '를')} 다시 배치했어요. 도장 · 단계 · 책 그대로예요.` });
+  };
+
   const onDrop = (e: DragEvent) => {
     e.preventDefault();
     setDrag(false);
@@ -198,7 +274,9 @@ export function Home({ lib, ai, commit }: { lib: Library; ai: AIProvider; commit
     const r = cv.current!.getBoundingClientRect();
     const t = hit(lib, ((e.clientX - r.left) / r.width) * W, ((e.clientY - r.top) / r.height) * H);
     if (t === 'new') setWin({ k: 'new' });
-    else if (t) setToast(t === 'folder' ? '소냐 폴더는 다음 단계에서 열려요.' : '서가 창은 다음 단계에서 열려요.');
+    else if (t === 'storage') setWin({ k: 'storage' });
+    else if (t?.startsWith('shelf:')) setWin({ k: 'shelf', id: t.slice(6) });
+    else if (t === 'folder') setToast('소냐 폴더는 다음 단계에서 열려요.');
   };
 
   const nNew = newBooks(lib).length;
@@ -237,7 +315,7 @@ export function Home({ lib, ai, commit }: { lib: Library; ai: AIProvider; commit
         ) : nNew > 0 ? (
           <div class="state">
             <b>오늘 고른 건 다 봤어요</b>
-            <p>새로운 도서에 {nNew}권이 더 있어요. {freshPicks(lib, today()).length ? '더 하고 싶으면 하나 더 골라 올게요.' : '오늘 넘기거나 미룬 것뿐이라, 내일 다시 골라 올게요.'}</p>
+            <p>새로운 도서에 {nNew}권이 더 있어요. {freshPicks(lib, today()).length ? '더 하고 싶으면 하나 더 골라 올게요.' : '오늘은 더 고를 게 없어서 내일 다시 골라 올게요. 새로운 도서에서 직접 골라도 돼요.'}</p>
             <button class="btn pri" onClick={morePick}>하나 더 골라 줘요</button> <button class="btn" onClick={() => setWin({ k: 'new' })}>새로운 도서 보기</button>
           </div>
         ) : (
@@ -250,9 +328,11 @@ export function Home({ lib, ai, commit }: { lib: Library; ai: AIProvider; commit
       </section>
       {capture && <CaptureWindow lib={lib} initial={capture} onSubmit={submit} onClose={() => setCapture(null)} />}
       {win?.k === 'new' && <NewBooks lib={lib} today={today()} h={recH} onCapture={() => (setWin(null), setCapture({ tab: 'link', text: '' }))} onClose={() => setWin(null)} />}
-      {win?.k === 'book' && <BookWindow lib={lib} id={win.id} h={{ check, absorb: doAbsorb, release: (id) => setWin({ k: 'release', id }) }} onClose={() => setWin(null)} />}
+      {win?.k === 'book' && <BookWindow key={win.id} lib={lib} id={win.id} h={bookH} onClose={() => setWin(null)} />}
+      {win?.k === 'shelf' && <ShelfWindow key={win.id + (win.tab ?? '')} lib={lib} id={win.id} today={today()} tab0={win.tab} h={shelfH} onClose={() => setWin(null)} />}
+      {win?.k === 'storage' && <StorageWindow lib={lib} onPlace={placeBack} onClose={() => setWin(null)} />}
       {win?.k === 'release' && <ConfirmRelease title={book(lib, win.id)?.title ?? ''} onYes={() => doRelease(win.id)} onClose={() => setWin(null)} />}
-      {win?.k === 'levelup' && <LevelUp shelfName={win.shelfName} from={win.from} to={win.to} onClose={() => setWin(null)} />}
+      {win?.k === 'levelup' && <LevelUp shelfName={win.shelfName} from={win.from} to={win.to} onClose={() => setWin(win.back)} />}
       {toast && <div class="toast" role="status">{toast}</div>}
     </>
   );

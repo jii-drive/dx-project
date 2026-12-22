@@ -38,6 +38,7 @@ export function hit(lib: Library, x: number, y: number): string | null {
   const inR = (r: { x: number; y: number; w: number; h: number }) => x >= r.x && x < r.x + r.w && y >= r.y && y < r.y + r.h;
   const room = layout(lib).find(inR);
   if (room) return `shelf:${room.id}`;
+  if (SLOT_RECTS.some(inR)) return 'storage';
   if (inR(NEW_ROOM)) return 'new';
   if (inR(DESK)) return 'folder';
   return null;
