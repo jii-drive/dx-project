@@ -65,3 +65,22 @@ body { margin: 0; background: var(--bg); color: var(--lite); font: var(--t-body)
 .badge.know { background: var(--know); }
 .tag { font-size: var(--t-cap); color: var(--pri); }
 .tag.none { color: var(--acc); }
+.q .a { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
+.win.wide { width: min(760px, 94vw); }
+.win.err .tb { background: var(--dng); color: #fff; }
+.win .bd { max-height: 72vh; overflow: auto; }
+.filters { display: flex; gap: 6px; margin: 10px 0; }
+.filters [aria-pressed='true'] { background: var(--ink); color: var(--paper); }
+.list { display: grid; gap: 6px; }
+.li { display: flex; gap: 10px; align-items: center; width: 100%; text-align: left; background: #fff; color: var(--ink); border: 2px solid var(--ink); padding: 8px 10px; font: var(--t-body) var(--ui); cursor: pointer; }
+.li .t { flex: 1; }
+.li small { display: block; font-size: var(--t-cap); color: var(--sub); }
+.sec { font-size: var(--t-cap); color: var(--sub); margin: 12px 0 6px; letter-spacing: .02em; }
+.tasks { display: grid; gap: 6px; margin: 8px 0; }
+.task { display: flex; gap: 8px; align-items: center; background: #fff; border: 2px solid var(--ink); padding: 6px 10px; }
+.task.done { color: var(--dim); text-decoration: line-through; }
+.task input { width: 18px; height: 18px; accent-color: var(--pri); }
+.meta { font-size: var(--t-cap); color: var(--sub); display: flex; flex-wrap: wrap; gap: 10px; margin-bottom: 8px; }
+.levelup { text-align: center; }
+.levelup .big { font: var(--t-display) var(--px); color: var(--acc); margin: 4px 0; }
+.levelup .stage { font-size: var(--t-title); }

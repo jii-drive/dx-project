@@ -1,0 +1,38 @@
+import { book } from '../domain/library';
+import type { Library } from '../domain/schema';
+import { branchName, shelfTag } from './text';
+
+export interface RecHandlers {
+  open: (itemId: string) => void;
+  check: (itemId: string, i: number) => void;
+  skip: (k: string) => void;
+  defer: (k: string) => void;
+}
+
+/** 오늘 추천 카드: 지식 = 펼쳐 보기 · 다른 거 · 나중에 / 할 일 = ✓ 해냈어요 · 다른 거 · 나중에 */
+export function RecCard({ lib, k, h }: { lib: Library; k: string; h: RecHandlers }) {
+  const [id, idx] = k.split(':');
+  const it = book(lib, id);
+  if (!it) return null;
+  const i = idx === undefined ? -1 : +idx;
+  return (
+    <div class="q">
+      <div class="m">
+        <span class={`badge ${it.branch}`}>{branchName(it)}</span>
+        <span class={`tag ${it.shelfId ? '' : 'none'}`}>{shelfTag(lib, it)}</span>
+        {i >= 0 && <span>「{it.title}」의 할 일</span>}
+      </div>
+      <h4>{i >= 0 ? it.tasks[i].t : it.title}</h4>
+      <div class="a">
+        {i >= 0 ? (
+          <button class="btn sm pri" onClick={() => h.check(id, i)}>✓ 해냈어요</button>
+        ) : (
+          <button class="btn sm pri" onClick={() => h.open(id)}>펼쳐 보기</button>
+        )}
+        {i >= 0 && <button class="btn sm" onClick={() => h.open(id)}>자료 보기</button>}
+        <button class="btn sm" onClick={() => h.skip(k)}>다른 거</button>
+        <button class="btn sm" onClick={() => h.defer(k)}>나중에</button>
+      </div>
+    </div>
+  );
+}

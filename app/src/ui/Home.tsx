@@ -1,7 +1,9 @@
 import { useEffect, useRef, useState } from 'preact/hooks';
 import { CFG, TEXT } from '../config';
-import { libLevel } from '../domain/growth';
-import { book, newBooks } from '../domain/library';
+import { dayLabel } from '../domain/dates';
+import { absorb, completeTask, libLevel, type GrowthResult } from '../domain/growth';
+import { book, newBooks, releaseItem, setStored, shelf } from '../domain/library';
+import { deferPick, freshPicks, keepItem, pickOneMore, refreshDay, skipPick } from '../domain/recommend';
 import type { Item, Library } from '../domain/schema';
 import { textFromDrop } from '../adapters/drop-capture';
 import type { AIProvider } from '../ports/ai';
@@ -10,6 +12,10 @@ import { CaptureWindow, type CaptureSubmit } from './CaptureWindow';
 import { Dialog, type Say } from './Dialog';
 import { newId, today } from './env';
 import { draw, H, hit, W } from './map';
+import { BookWindow, ConfirmRelease } from './BookWindow';
+import { LevelUp } from './LevelUp';
+import { NewBooks } from './NewBooks';
+import { RecCard, type RecHandlers } from './RecCard';
 import { branchName, jo, qo, shelfTag } from './text';
 
 const SCALE = 3;
@@ -21,6 +27,7 @@ export function Home({ lib, ai, commit }: { lib: Library; ai: AIProvider; commit
   const [busy, setBusy] = useState(false);
   const [drag, setDrag] = useState(false);
   const [toast, setToast] = useState('');
+  const [win, setWin] = useState<null | { k: 'new' } | { k: 'book'; id: string } | { k: 'release'; id: string } | { k: 'levelup'; shelfName: string; from: number; to: number }>(null);
   const total = lib.stamps.length;
   const lv = libLevel(total);
   const nextAt = CFG.libAt[lv + 1];
@@ -50,7 +57,7 @@ export function Home({ lib, ai, commit }: { lib: Library; ai: AIProvider; commit
     const tail = `새로운 도서에 ${qo(it.title)} 꽂았어요.${inRec ? (it.branch === 'todo' ? ' 첫 할 일은 오늘 추천에도 올려 뒀어요.' : ' 오늘 추천에도 올려 뒀어요.') : ''}`;
     setSay({
       text: `${head}\n${tail}${it.shelfId ? '' : '\n꽂을 서가를 못 정해 서가 미정으로 두었어요.'}${aiLine(n, it)}`,
-      choices: [{ label: '펼쳐 보기', kind: 'pri', run: () => setToast('자료 펼치기는 다음 단계에서 열려요.') }, { label: '계속하기' }],
+      choices: [{ label: '펼쳐 보기', kind: 'pri', run: () => setWin({ k: 'book', id: it.id }) }, { label: '계속하기' }],
     });
   };
 
@@ -99,6 +106,84 @@ export function Home({ lib, ai, commit }: { lib: Library; ai: AIProvider; commit
     });
   };
 
+  /** 꽂을 곳 서가가 창고에 있으면 먼저 다시 배치할지 묻고, 답하면 go를 이어서 부릅니다 */
+  const withPlaced = (itemId: string, go: (l: Library) => void) => {
+    const it = book(lib, itemId);
+    const s = it && shelf(lib, it.shelfId);
+    if (!s?.stored) return go(lib);
+    setSay({
+      text: `${jo(s.name, '은', '는')} 창고에 보관해 두었어요. ${jo(s.name, '을', '를')} 다시 배치하고 꽂을까요?`,
+      choices: [
+        { label: '다시 배치하기', kind: 'pri', run: () => go(setStored(lib, s.id, false)) },
+        { label: '그만두기' },
+      ],
+    });
+  };
+
+  const afterGrowth = async (r: GrowthResult, it: Item, verb: 'check' | 'absorb') => {
+    const next = refreshDay(r.lib, today()).lib;
+    if (!(await commit(next))) return;
+    const s = shelf(next, it.shelfId);
+    const left = book(next, it.id)?.tasks.filter((t) => !t.done).length ?? 0;
+    if (verb === 'absorb') setSay({ text: `${s!.name}에 ${qo(it.title)} 꽂았어요. 습득 도장을 찍고, 소냐 폴더에 md 파일로 남겼어요.` });
+    else if (!r.stamps.length) setSay({ text: `해냈어요! 꽂을 서가가 정해지면 다음부터 도장을 찍을게요.${left ? ` 할 일 ${left}개가 남았어요.` : ''}` });
+    else if (r.shelved) setSay({ text: `${qo(it.title).replace(/을$|를$/, '')}의 할 일을 모두 해냈어요!\n${s!.name}에 꽂고 다 해냄 도장까지 찍었어요.` });
+    else setSay({ text: `대출 카드에 도장을 찍었어요.\n${qo(it.title).replace(/을$|를$/, '')}에 할 일 ${left}개가 남았어요. 모두 해내면 ${s!.name}에 꽂을게요.` });
+    if (r.levelUp && s) setWin({ k: 'levelup', shelfName: s.name, from: r.levelUp[0], to: r.levelUp[1] });
+  };
+
+  const check = (itemId: string, i: number) =>
+    withPlaced(itemId, (base) => {
+      const it = book(base, itemId)!;
+      afterGrowth(completeTask(base, itemId, i, today()), it, 'check');
+    });
+
+  const doAbsorb = (itemId: string) =>
+    withPlaced(itemId, (base) => {
+      const it = book(base, itemId)!;
+      setWin(null);
+      afterGrowth(absorb(base, itemId, today()), it, 'absorb');
+    });
+
+  const doRelease = async (itemId: string) => {
+    const it = book(lib, itemId);
+    if (!it) return;
+    if (!(await commit(refreshDay(releaseItem(lib, itemId), today()).lib))) return;
+    setWin(null);
+    setSay({ text: `${qo(it.title)} 방출했어요. 도장과 서가 단계는 그대로예요.`, choices: [{ label: '새로운 도서 보기', run: () => setWin({ k: 'new' }) }, { label: '계속하기' }] });
+  };
+
+  const skip = async (k: string) => {
+    const r = skipPick(lib, k, today());
+    if (!(await commit(r.lib))) return;
+    const it = book(r.lib, k.split(':')[0])!;
+    if (r.askAgain) {
+      setWin(null);
+      return setSay({
+        text: `${qo(it.title)} ${r.lib.rec.skips[it.id]}번 넘기셨어요. 아직 볼 거예요?\n방출해도 되고, 며칠 미뤄 둬도 돼요. 아무 벌칙도 없어요.`,
+        choices: [
+          { label: '아직 볼게요', run: () => commit(keepItem(r.lib, it.id)).then((ok) => ok && setToast('알겠어요. 다음에 또 골라 올게요.')) },
+          { label: `${CFG.laterDays}일 미루기`, run: () => commit(deferPick(r.lib, k, today()).lib) },
+          { label: '방출하기', run: () => setWin({ k: 'release', id: it.id }) },
+        ],
+      });
+    }
+    setToast(r.replacement ? '사서가 다른 걸 골라 왔어요. 넘긴 건 내일부터 다시 골라요.' : '지금은 더 고를 게 없어요. 넘긴 건 내일부터 다시 골라요.');
+  };
+
+  const defer = async (k: string) => {
+    const r = deferPick(lib, k, today());
+    if (await commit(r.lib)) setToast(`${dayLabel(r.until)}에 다시 골라 올게요. 그때까지는 추천하지 않아요.`);
+  };
+
+  const morePick = async () => {
+    const r = pickOneMore(lib, today());
+    if (!r.picked) return setToast('지금은 새로운 도서에 고를 게 없어요.');
+    if (await commit(r.lib)) setToast('사서가 하나 더 골라 왔어요.');
+  };
+
+  const recH: RecHandlers = { open: (id) => setWin({ k: 'book', id }), check, skip, defer };
+
   const onDrop = (e: DragEvent) => {
     e.preventDefault();
     setDrag(false);
@@ -112,10 +197,11 @@ export function Home({ lib, ai, commit }: { lib: Library; ai: AIProvider; commit
   const onClick = (e: MouseEvent) => {
     const r = cv.current!.getBoundingClientRect();
     const t = hit(lib, ((e.clientX - r.left) / r.width) * W, ((e.clientY - r.top) / r.height) * H);
-    if (t) setToast(t === 'new' ? '새로운 도서 창은 다음 단계에서 열려요.' : t === 'folder' ? '소냐 폴더는 다음 단계에서 열려요.' : '서가 창은 다음 단계에서 열려요.');
+    if (t === 'new') setWin({ k: 'new' });
+    else if (t) setToast(t === 'folder' ? '소냐 폴더는 다음 단계에서 열려요.' : '서가 창은 다음 단계에서 열려요.');
   };
 
-  const picks = lib.rec.picks.map((k) => ({ k, it: book(lib, k.split(':')[0]), i: k.includes(':') ? +k.split(':')[1] : -1 })).filter((x) => x.it);
+  const nNew = newBooks(lib).length;
 
   return (
     <>
@@ -124,7 +210,7 @@ export function Home({ lib, ai, commit }: { lib: Library; ai: AIProvider; commit
         <span class="lv">LV.{lv + 1}</span>
         <span class="cap">STAMP {total}{nextAt ? `/${nextAt}` : ''}</span>
         <nav>
-          <button class="btn sm" onClick={() => setToast('새로운 도서 창은 다음 단계에서 열려요.')}>{TEXT.newBooks} ({newBooks(lib).length})</button>
+          <button class="btn sm" onClick={() => setWin({ k: 'new' })}>{TEXT.newBooks} ({nNew})</button>
           <button class="btn sm" onClick={() => setToast('소냐 폴더는 다음 단계에서 열려요.')}>{TEXT.folder}</button>
           <button class="btn pri" onClick={() => setCapture({ tab: 'link', text: '' })}>{TEXT.capture}</button>
         </nav>
@@ -142,28 +228,31 @@ export function Home({ lib, ai, commit }: { lib: Library; ai: AIProvider; commit
       {say && <Dialog name={`사서 ${lib.librarianName}`} say={say} onClose={() => setSay(null)} />}
       <section class="panel">
         <h2>오늘 추천</h2>
-        {picks.length === 0 ? (
+        {lib.rec.picks.length > 0 ? (
+          <div class="recs">
+            {lib.rec.picks.map((k) => (
+              <RecCard key={k} lib={lib} k={k} h={recH} />
+            ))}
+          </div>
+        ) : nNew > 0 ? (
+          <div class="state">
+            <b>오늘 고른 건 다 봤어요</b>
+            <p>새로운 도서에 {nNew}권이 더 있어요. {freshPicks(lib, today()).length ? '더 하고 싶으면 하나 더 골라 올게요.' : '오늘 넘기거나 미룬 것뿐이라, 내일 다시 골라 올게요.'}</p>
+            <button class="btn pri" onClick={morePick}>하나 더 골라 줘요</button> <button class="btn" onClick={() => setWin({ k: 'new' })}>새로운 도서 보기</button>
+          </div>
+        ) : (
           <div class="state">
             <b>{lib.items.length ? '새로운 도서가 비었어요' : TEXT.emptyLibraryTitle}</b>
             <p>{lib.items.length ? '맡긴 자료를 모두 해내거나 습득했어요. 새 링크를 맡기면 사서가 다시 골라 올게요.' : TEXT.emptyLibraryBody}</p>
             <button class="btn pri" onClick={() => setCapture({ tab: 'link', text: '' })}>{TEXT.capture}</button>
           </div>
-        ) : (
-          <div class="recs">
-            {picks.map(({ k, it, i }) => (
-              <div class="q" key={k}>
-                <div class="m">
-                  <span class={`badge ${it!.branch}`}>{branchName(it!)}</span>
-                  <span class={`tag ${it!.shelfId ? '' : 'none'}`}>{shelfTag(lib, it!)}</span>
-                  {i >= 0 && <span>「{it!.title}」의 할 일</span>}
-                </div>
-                <h4>{i >= 0 ? it!.tasks[i].t : it!.title}</h4>
-              </div>
-            ))}
-          </div>
         )}
       </section>
       {capture && <CaptureWindow lib={lib} initial={capture} onSubmit={submit} onClose={() => setCapture(null)} />}
+      {win?.k === 'new' && <NewBooks lib={lib} today={today()} h={recH} onCapture={() => (setWin(null), setCapture({ tab: 'link', text: '' }))} onClose={() => setWin(null)} />}
+      {win?.k === 'book' && <BookWindow lib={lib} id={win.id} h={{ check, absorb: doAbsorb, release: (id) => setWin({ k: 'release', id }) }} onClose={() => setWin(null)} />}
+      {win?.k === 'release' && <ConfirmRelease title={book(lib, win.id)?.title ?? ''} onYes={() => doRelease(win.id)} onClose={() => setWin(null)} />}
+      {win?.k === 'levelup' && <LevelUp shelfName={win.shelfName} from={win.from} to={win.to} onClose={() => setWin(null)} />}
       {toast && <div class="toast" role="status">{toast}</div>}
     </>
   );
