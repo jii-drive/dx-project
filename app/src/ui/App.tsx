@@ -1,19 +1,17 @@
-import { useEffect, useRef, useState } from 'preact/hooks';
-import { CFG, TEXT } from '../config';
-import { libLevel } from '../domain/growth';
+import { useEffect, useState } from 'preact/hooks';
+import { TEXT } from '../config';
 import { emptyLibrary } from '../domain/library';
 import { refreshDay } from '../domain/recommend';
 import { SchemaError, type Library } from '../domain/schema';
+import type { AIProvider } from '../ports/ai';
 import type { Storage } from '../ports/storage';
 import { isDesktopChrome, newId, today } from './env';
-import { draw, H, hit, W } from './map';
+import { Home } from './Home';
 import { Onboard } from './Onboard';
-
-const SCALE = 3;
 
 type Load = { k: 'loading' } | { k: 'first' } | { k: 'ready'; lib: Library } | { k: 'error'; msg: string };
 
-export function App({ storage }: { storage: Storage }) {
+export function App({ storage, ai }: { storage: Storage; ai: AIProvider }) {
   const [st, setSt] = useState<Load>({ k: 'loading' });
   const [saveErr, setSaveErr] = useState(false);
 
@@ -29,13 +27,16 @@ export function App({ storage }: { storage: Storage }) {
       );
   }, [storage]);
 
-  const commit = async (lib: Library) => {
+  /** 저장이 된 뒤에만 화면을 바꿉니다. 실패하면 false (도장 · 꽂기를 보여 주지 않음) */
+  const commit = async (lib: Library): Promise<boolean> => {
     try {
       await storage.save(lib);
       setSaveErr(false);
       setSt({ k: 'ready', lib });
+      return true;
     } catch {
       setSaveErr(true);
+      return false;
     }
   };
 
@@ -58,60 +59,9 @@ export function App({ storage }: { storage: Storage }) {
       {st.k === 'first' ? (
         <Onboard onDone={(o) => commit(refreshDay(emptyLibrary(today(), { ...o, newId }), today()).lib)} />
       ) : (
-        <Home lib={st.lib} />
+        <Home lib={st.lib} ai={ai} commit={commit} />
       )}
     </div>
   );
 }
 
-function Home({ lib }: { lib: Library }) {
-  const cv = useRef<HTMLCanvasElement>(null);
-  const [msg, setMsg] = useState('');
-  const total = lib.stamps.length;
-  const lv = libLevel(total);
-  const nextAt = CFG.libAt[lv + 1];
-
-  useEffect(() => {
-    const c = cv.current!;
-    const ctx = c.getContext('2d')!;
-    ctx.setTransform(SCALE, 0, 0, SCALE, 0, 0);
-    ctx.imageSmoothingEnabled = false;
-    draw(ctx, lib, today());
-  }, [lib]);
-
-  const onClick = (e: MouseEvent) => {
-    const c = cv.current!;
-    const r = c.getBoundingClientRect();
-    const t = hit(lib, ((e.clientX - r.left) / r.width) * W, ((e.clientY - r.top) / r.height) * H);
-    if (t) setMsg(`(다음 단계) ${t} 창을 엽니다`);
-  };
-
-  return (
-    <>
-      <header class="hud">
-        <h1>{lib.libName}</h1>
-        <span class="lv">LV.{lv + 1}</span>
-        <span class="cap">STAMP {total}{nextAt ? `/${nextAt}` : ''}</span>
-        <nav>
-          <button class="btn sm" disabled>{TEXT.newBooks} ({lib.items.filter((b) => b.where === 'new').length})</button>
-          <button class="btn sm" disabled>{TEXT.folder}</button>
-          <button class="btn pri" disabled title="다음 단계에서 연결">{TEXT.capture}</button>
-        </nav>
-      </header>
-      <section class="map" aria-label="내 도서관 건물 지도">
-        <canvas ref={cv} width={W * SCALE} height={H * SCALE} onClick={onClick} />
-      </section>
-      {msg && <p class="cap">{msg}</p>}
-      <section class="panel">
-        <h2>오늘 추천</h2>
-        {lib.rec.picks.length === 0 && (
-          <div class="state">
-            <b>{TEXT.emptyLibraryTitle}</b>
-            <p>{TEXT.emptyLibraryBody}</p>
-            <button class="btn pri" disabled>{TEXT.capture}</button>
-          </div>
-        )}
-      </section>
-    </>
-  );
-}

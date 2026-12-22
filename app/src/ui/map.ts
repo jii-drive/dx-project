@@ -26,9 +26,12 @@ export const SLOT_RECTS = [
 export const NEW_ROOM = { x: 12, y: 124, w: 150, h: 96 };
 export const DESK = { x: 300, y: 150, w: 60, h: 40 };
 
+/** 서가마다 자리가 정해져 있습니다. 창고에 보관한 서가의 자리는 "빈 자리"로 남습니다 */
 export function layout(lib: Library): Room[] {
-  const open = lib.shelves.filter((s) => !s.stored).slice(0, CFG.maxShelves);
-  return open.map((s, i) => ({ id: s.id, ...SLOT_RECTS[i] }));
+  return lib.shelves
+    .slice(0, CFG.maxShelves)
+    .map((s, i) => ({ id: s.id, ...SLOT_RECTS[i] }))
+    .filter((r) => !lib.shelves.find((s) => s.id === r.id)!.stored);
 }
 
 export function hit(lib: Library, x: number, y: number): string | null {
@@ -50,16 +53,14 @@ export function draw(ctx: CanvasRenderingContext2D, lib: Library, today: Day) {
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
 
-  const rooms = layout(lib);
   SLOT_RECTS.forEach((r, i) => {
-    const room = rooms[i];
-    if (!room) {
+    const s = lib.shelves[i];
+    if (!s || s.stored) {
       F(r.x, r.y, r.w, r.h, '#1f1710');
       F(r.x + 2, r.y + 2, r.w - 4, r.h - 4, '#241a12');
-      label(ctx, '빈 방', r.x + r.w / 2, r.y + r.h / 2, '#9f8d83');
+      label(ctx, s ? '빈 자리' : '빈 방', r.x + r.w / 2, r.y + r.h / 2, '#9f8d83');
       return;
     }
-    const s = lib.shelves.find((x) => x.id === room.id)!;
     const k = KINDS[s.kind];
     const st = stageOf(stampsOf(lib, s.id).length);
     F(r.x, r.y, r.w, r.h, k?.wall ?? '#4a3a2c');

@@ -1,0 +1,39 @@
+import { useEffect } from 'preact/hooks';
+
+export interface Choice {
+  label: string;
+  run?: () => void;
+  kind?: 'pri' | 'acc';
+}
+export interface Say {
+  text: string;
+  choices?: Choice[];
+}
+
+/** 사서 대화창 (지도 아래). 단추를 누르거나 닫으면 onClose */
+export function Dialog({ name, say, onClose }: { name: string; say: Say; onClose: () => void }) {
+  useEffect(() => {
+    const k = (e: KeyboardEvent) => e.key === 'Escape' && !say.choices?.length && onClose();
+    addEventListener('keydown', k);
+    return () => removeEventListener('keydown', k);
+  }, [say, onClose]);
+  return (
+    <section class="dlg" role="status" aria-live="polite">
+      <span class="who">{name}</span>
+      <p class="tx">{say.text}</p>
+      <div class="ch">
+        {(say.choices?.length ? say.choices : [{ label: '계속하기' }]).map((c) => (
+          <button
+            class={`btn sm ${c.kind ?? ''}`}
+            onClick={() => {
+              onClose();
+              c.run?.();
+            }}
+          >
+            ▶ {c.label}
+          </button>
+        ))}
+      </div>
+    </section>
+  );
+}
