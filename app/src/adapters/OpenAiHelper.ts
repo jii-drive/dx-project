@@ -34,9 +34,12 @@ export class OpenAiHelper implements AiHelper {
     return !!this.keyStore.read();
   }
 
-  /** 설정 창의 "연결 확인": 아주 짧은 질문 하나로 키가 맞는지 봅니다 */
+  /**
+   * 설정 창의 "연결 확인": 아주 짧은 질문 하나로 키가 맞는지 봅니다.
+   * JSON 답 모드(response_format json_object)는 메시지에 "JSON"이라는 낱말이 꼭 있어야 해서(없으면 OpenAI가 400으로 거절) 넣어 둡니다 (12/23 고침).
+   */
   async checkConnection(): Promise<void> {
-    await this.askForJson('Reply with {"ok":true}.', 'ping');
+    await this.askForJson('Reply in JSON only: {"ok":true}', 'ping');
   }
 
   async analyzeLink(link: string, shelves: Shelf[]): Promise<ItemAnalysis> {
@@ -125,7 +128,8 @@ export class OpenAiHelper implements AiHelper {
     }
     if (response.status === 401 || response.status === 403) throw new AiHelperError('bad-key');
     if (response.status === 429) throw new AiHelperError('quota');
-    if (!response.ok) throw new AiHelperError('network', `HTTP ${response.status}`);
+    // 그 밖의 거절(400 등)은 인터넷 문제가 아니므로 따로 알려 줍니다. 상태 번호를 문구에 보여 원인을 찾기 쉽게
+    if (!response.ok) throw new AiHelperError('refused', `HTTP ${response.status}`);
     try {
       const body = (await response.json()) as { choices?: { message?: { content?: string } }[] };
       const parsed = JSON.parse(body.choices?.[0]?.message?.content ?? '');
@@ -148,6 +152,7 @@ export class OpenAiHelper implements AiHelper {
 /** 화면에 보일 AI 오류 문구 */
 export function explainAiError(error: unknown): string {
   const code = error instanceof AiHelperError ? error.code : 'network';
+  if (code === 'refused') return `AI가 요청을 받지 않았어요 (${(error as Error).message}). 잠시 뒤 다시 해 보고, 계속되면 이 문구를 알려 주세요.`;
   const messages: Record<string, string> = {
     'no-key': 'AI 도움이 꺼져 있어요.',
     'bad-key': '키가 맞지 않아요. OpenAI에서 키를 다시 확인해 주세요.',

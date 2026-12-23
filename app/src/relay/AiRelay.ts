@@ -40,7 +40,8 @@ export class AiRelay {
     const origin = request.headers.get('Origin');
     if (origin && origin !== new URL(request.url).origin) return AiRelay.refuse(403, '다른 사이트에서는 쓸 수 없어요');
     const authorization = request.headers.get('Authorization') ?? '';
-    if (!/^Bearer sk-[\w-]+$/.test(authorization)) return AiRelay.refuse(401, 'OpenAI 키가 없어요');
+    // 키 모양은 OpenAI가 판단하게 두고(모양이 바뀌어도 막히지 않게), 비어 있는지만 봅니다
+    if (!/^Bearer \S+$/.test(authorization)) return AiRelay.refuse(401, 'OpenAI 키가 없어요');
 
     const body = await request.text();
     if (new TextEncoder().encode(body).length > this.rules.maxBodyBytes) return AiRelay.refuse(413, '요청이 너무 커요');

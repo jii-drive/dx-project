@@ -68,4 +68,19 @@ describe('OpenAiHelper', () => {
       { index: 1, title: '이력서 한 장으로 줄이기' },
     ]);
   });
+
+  // 12/23: OpenAI의 JSON 답 모드는 메시지에 "JSON" 낱말이 없으면 400으로 거절합니다 (연결 확인이 이것 때문에 실패했음)
+  it('모든 질문에 JSON 낱말이 들어 있고, 400은 인터넷 문제가 아니라 거절로 알린다', async () => {
+    const { sent, fetchFn } = fakeOpenAi({ content: { ok: true, title: 't', branch: 'know', lines: ['a'], pick: 0, why: 'w' } });
+    const helper = new OpenAiHelper(new MemoryAiKeyStore('sk-test'), settings, fetchFn);
+    await helper.checkConnection();
+    await helper.analyzeLink('https://ex.com/a', shelves);
+    await helper.summarize('제목', ['한 줄']);
+    await helper.pickOne('뭐 할까', [{ key: 'a', label: '가' }, { key: 'b', label: '나' }]);
+    for (const request of sent) expect(JSON.stringify(request.body.messages)).toMatch(/json/i);
+    const refused = new OpenAiHelper(new MemoryAiKeyStore('sk-test'), settings, fakeOpenAi({ status: 400 }).fetchFn);
+    const error = await refused.checkConnection().catch((e) => e);
+    expect(error).toMatchObject({ code: 'refused' });
+    expect(explainAiError(error)).toContain('HTTP 400');
+  });
 });

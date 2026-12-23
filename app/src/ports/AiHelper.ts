@@ -18,7 +18,7 @@ export interface AiHelper {
   pickOne(question: string, candidates: { key: string; label: string }[]): Promise<{ key: string; why: string }>;
 }
 
-export type AiHelperErrorCode = 'no-key' | 'bad-key' | 'quota' | 'network' | 'timeout' | 'bad-answer';
+export type AiHelperErrorCode = 'no-key' | 'bad-key' | 'quota' | 'network' | 'refused' | 'timeout' | 'bad-answer';
 
 export class AiHelperError extends Error {
   constructor(
