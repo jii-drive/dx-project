@@ -44,7 +44,7 @@ export function Onboard({ onDone }: { onDone: (choices: NewLibraryChoices) => vo
         <input id="son" value={son} placeholder={SCREEN_TEXT.defaultLibrarianName} onInput={(e) => setSon(e.currentTarget.value)} />
         <small>비워 두면 기본 이름을 써요. 나중에 바꿀 수 있어요.</small>
       </div>
-      <p style={{ margin: '4px 0 8px' }}>요즘 챙기는 쪽을 골라 주세요 (최대 {SONIA_SETTINGS.maxShelvesAtStart}개)</p>
+      <p style={{ margin: '4px 0 8px' }}>관리하고 싶은 카테고리를 골라주세요 (최대 {SONIA_SETTINGS.maxShelvesAtStart}항목)</p>
       <div class="picks">
         {SHELF_KINDS_TO_OFFER.map((k) => [k, SHELF_KINDS[k]] as const).map(([k, v]) => (
           <button class="btn" aria-pressed={kinds.includes(k)} onClick={() => toggle(k)}>

@@ -17,21 +17,23 @@ export function RecCard({ lib, k, h }: { lib: Library; k: string; h: RecHandlers
   const i = idx === undefined ? -1 : +idx;
   return (
     <div class="q">
+      <div>
       <div class="m">
-        <span class={`badge ${it.branch}`}>{KoreanText.branchNameOf(it)}</span>
         <span class={`tag ${it.shelfId ? '' : 'none'}`}>{KoreanText.shelfTagOf(lib, it)}</span>
+        <span class={`badge ${it.branch}`}>{KoreanText.branchNameOf(it)}</span>
         {i >= 0 && <span>「{it.title}」의 할 일</span>}
       </div>
       <h4>{i >= 0 ? it.tasks[i].text : it.title}</h4>
+      </div>
       <div class="a">
         {i >= 0 ? (
-          <button class="btn sm pri" onClick={() => h.check(id, i)}>✓ 해냈어요</button>
+          <button class="btn pri" onClick={() => h.check(id, i)}>✓ 해냈어요</button>
         ) : (
-          <button class="btn sm pri" onClick={() => h.open(id)}>펼쳐 보기</button>
+          <button class="btn pri" onClick={() => h.open(id)}>펼쳐 보기</button>
         )}
-        {i >= 0 && <button class="btn sm" onClick={() => h.open(id)}>자료 보기</button>}
-        <button class="btn sm" onClick={() => h.skip(k)}>다른 거</button>
-        <button class="btn sm" onClick={() => h.defer(k)}>나중에</button>
+        {i >= 0 && <button class="btn" onClick={() => h.open(id)}>자료 보기</button>}
+        <button class="btn" onClick={() => h.skip(k)}>다른 거</button>
+        <button class="btn" onClick={() => h.defer(k)}>나중에</button>
       </div>
     </div>
   );

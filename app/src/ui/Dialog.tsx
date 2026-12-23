@@ -10,7 +10,7 @@ export interface Say {
   choices?: Choice[];
 }
 
-/** 사서 대화창 (지도 아래). 단추를 누르거나 닫으면 onClose */
+/** 사서 대화창. 프로토타입 v2처럼 지도 아래쪽에 겹쳐 뜨고, 왼쪽에 사서 얼굴. 단추를 누르거나 닫으면 onClose */
 export function Dialog({ name, say, onClose }: { name: string; say: Say; onClose: () => void }) {
   useEffect(() => {
     const k = (e: KeyboardEvent) => e.key === 'Escape' && !say.choices?.length && onClose();
@@ -19,7 +19,9 @@ export function Dialog({ name, say, onClose }: { name: string; say: Say; onClose
   }, [say, onClose]);
   return (
     <section class="dlg" role="status" aria-live="polite">
-      <span class="who">{name}</span>
+      <img src="/sonia-portrait.png" alt="" draggable={false} />
+      <div class="body">
+      <span class="nm">{name}</span>
       <p class="tx">{say.text}</p>
       <div class="ch">
         {(say.choices?.length ? say.choices : [{ label: '계속하기' }]).map((c) => (
@@ -33,6 +35,7 @@ export function Dialog({ name, say, onClose }: { name: string; say: Say; onClose
             ▶ {c.label}
           </button>
         ))}
+      </div>
       </div>
     </section>
   );

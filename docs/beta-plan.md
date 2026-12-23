@@ -11,7 +11,7 @@
 | AI 도움 | 각자 OpenAI 키, 없으면 규칙 | 지금 구조(BYOK). 브라우저 직접 호출이 막히면 키를 저장하지 않는 중계를 둠 |
 | 사용 지표 | 동의한 사람만, 익명 숫자만 | 자료 내용 없이 맡긴 수 · 해낸 수 · 다시 온 날을 봄 |
 | 일정 | 지금 만들기 시작, 12/28 테스트 뒤 배포 | 과정 산출물(v3)과 베타를 한 번에 |
-| 호스팅 | Cloudflare Pages (+ 필요하면 Worker) | 무료, 저장소 푸시로 배포, 중계도 같은 곳에 |
+| 호스팅 | Cloudflare Workers 정적 파일 (+ 필요하면 AI 중계 Worker) (12/23 Pages → Workers: Cloudflare 새 앱 만들기가 Workers로 안내, 정적 파일만 올리므로 차이 없음) | 무료, 저장소 푸시로 배포, 중계도 같은 곳에 |
 
 ## 2. 기술
 
@@ -76,13 +76,13 @@ app/
 | 12/23 | 계획 확정, `app/` 뼈대 (Vite · Preact · TS · Vitest), 도메인 규칙 옮기기 시작 | `npm run dev`로 빈 지도가 뜨고 도메인 시험이 돌아감 |
 | 12/24~27 (연휴, 선택) | 도메인 규칙 · IndexedDB 저장 · 핵심 흐름 화면(S01~S08) · 내보내기 | 새로고침해도 도서관이 남고, 맡기기 → 체크 · 습득 → 도장 · 레벨업이 됨 |
 | 12/28 | 교차 사용성 테스트(v2로) → 1 · 2순위 이슈 반영, Should 화면 | v3 = 베타 후보 |
-| 12/29 | 과정 최종 제출, Cloudflare Pages 연결 · 미리 보기 배포 | 베타 링크가 열림 |
+| 12/29 | 과정 최종 제출 (배포는 12/23에 앞당겨 연결됨: https://sonia.jikim-true.workers.dev) | 베타 링크가 열림 |
 | 그 뒤 | 테스터 초대, 일주일 뒤 설문 · 짧은 인터뷰 | 베타 결과 정리 |
 
 ## 7. 기획자가 할 일
 
 - Supabase 프로젝트 만들기(서울) → `app/supabase/README.md` 순서대로 SQL 실행 · Google 로그인 켜기 (Google Cloud에서 OAuth 클라이언트 만들기 포함)
-- Cloudflare 계정 만들기 → Pages에서 GitHub 저장소 `jii-drive/dx-project` 연결 (빌드 폴더 `app`, 명령 `npm run build`, 결과 `dist`)
+- ~~Cloudflare 계정 만들기 → GitHub 저장소 연결~~ 12/23 완료 (Workers `sonia`, 설정은 `app/README.md` "배포")
 - 진짜 OpenAI 키로 브라우저 직접 호출이 되는지 한 번 확인: 설정 → AI 도움에 내 키를 넣고 "연결 확인하고 켜기" (안 되면 Worker 중계를 만듦. 12/23 화면 · 코드는 준비됨)
 - 지표를 받을 Google 시트와 Apps Script 배포 (설문 때와 같은 방법, 안내는 따로 씀)
 - 테스터 모집 · 안내문 · 피드백 받을 곳 정하기

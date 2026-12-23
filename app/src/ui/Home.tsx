@@ -11,6 +11,8 @@ import { WhenToDo } from '../domain/WhenToDo';
 import type { Item, Library } from '../domain/model';
 import type { AiNote, HandOffOutcome } from '../services/HandOffService';
 import { AccountButton, AccountWindow, useSyncStatus } from './AccountWindow';
+import { LibrarySidebar, type SidebarHandlers } from './LibrarySidebar';
+import { StampCard } from './StampCard';
 import { AskLibrarianWindow, SettingsWindow, type SettingsHandlers } from './SettingsWindow';
 import { BookWindow, ConfirmRelease, type BookHandlers } from './BookWindow';
 import { BrowserTools } from './BrowserTools';
@@ -75,6 +77,9 @@ export function Home({ library, saveLibrary }: { library: Library; saveLibrary: 
   const totalStamps = library.stamps.length;
   const libraryLevel = growth.libraryLevelFor(totalStamps);
   const stampsForNextLevel = growth.stampsNeededForNextLibraryLevel(totalStamps);
+  // 위쪽 STAMP 막대: 이번 LV을 시작한 도장 수부터 다음 LV까지 얼마나 왔는지 (끝이면 가득)
+  const stampsAtThisLevel = settings.stampsForLibraryLevel[libraryLevel] ?? 0;
+  const libraryLevelProgress = stampsForNextLevel ? Math.min(100, ((totalStamps - stampsAtThisLevel) / (stampsForNextLevel - stampsAtThisLevel)) * 100) : 100;
   const itemsInNewBooks = LibraryLookup.itemsWaitingInNewBooks(library).length;
 
   // 도서관이 바뀔 때마다 지도를 다시 그림
@@ -356,6 +361,15 @@ export function Home({ library, saveLibrary }: { library: Library; saveLibrary: 
     },
   };
 
+  // ── 지도 옆 도서관 현황 ─────────────────────────────────────
+
+  const sidebarHandlers: SidebarHandlers = {
+    openNewBooks: () => setOpenWindow({ kind: 'newBooks' }),
+    openShelf: (shelfId) => setOpenWindow({ kind: 'shelf', shelfId }),
+    openStorage: () => setOpenWindow({ kind: 'storage' }),
+    openEmptyRoom: () => setOpenWindow({ kind: 'storage', fromEmptyRoom: true }),
+  };
+
   // ── 설정 · 사서에게 묻기 ───────────────────────────────────
 
   const settingsHandlers: SettingsHandlers = {
@@ -498,23 +512,28 @@ export function Home({ library, saveLibrary }: { library: Library; saveLibrary: 
   return (
     <>
       <header class="hud">
-        <h1>
-          <button class="namebtn" onClick={() => setOpenWindow({ kind: 'settings' })} title="이름 바꾸기 · 설정">
-            {library.libName} <small>✎</small>
-          </button>
-        </h1>
-        <span class="lv">LV.{libraryLevel + 1}</span>
-        <span class="cap">
+        <button class="logo" onClick={() => setOpenWindow({ kind: 'settings' })} title="이름 바꾸기 · 설정">
+          <i />
+          <span>{library.libName}</span>
+          <small>✎</small>
+        </button>
+        <div class="chip">
+          LV.{libraryLevel + 1} <span class="chip-word">도서관</span>
+        </div>
+        <div class="chip">
           STAMP {totalStamps}
           {stampsForNextLevel ? `/${stampsForNextLevel}` : ''}
-        </span>
+          <span class="bar">
+            <b style={{ width: `${libraryLevelProgress}%` }} />
+          </span>
+        </div>
         <nav>
-          <button class="btn sm" onClick={() => setOpenWindow({ kind: 'newBooks' })}>
+          <button class="btn" onClick={() => setOpenWindow({ kind: 'newBooks' })}>
             {SCREEN_TEXT.newBooks} ({itemsInNewBooks})
           </button>
-          <button class="btn sm" onClick={() => setOpenWindow({ kind: 'folder' })}>{SCREEN_TEXT.soniaFolder}</button>
+          <button class="btn" onClick={() => setOpenWindow({ kind: 'folder' })}>{SCREEN_TEXT.soniaFolder}</button>
           <AccountButton onOpen={() => setOpenWindow({ kind: 'account' })} />
-          <button class="btn sm" onClick={() => setOpenWindow({ kind: 'settings' })} title={sonia.ai.isEnabled ? 'AI 도움 켜짐' : ''}>
+          <button class="btn" onClick={() => setOpenWindow({ kind: 'settings' })} title={sonia.ai.isEnabled ? 'AI 도움 켜짐' : ''}>
             설정{sonia.ai.isEnabled ? ' · AI' : ''}
           </button>
           <button class="btn pri" onClick={openCapture}>{SCREEN_TEXT.handOffButton}</button>
@@ -531,51 +550,79 @@ export function Home({ library, saveLibrary }: { library: Library; saveLibrary: 
           <button class="btn sm" onClick={exportNow}>내보내기</button>
         </div>
       )}
-      <section
-        class={`map ${isDraggingOverMap ? 'drop' : ''}`}
-        aria-label="내 도서관 건물 지도. 링크를 끌어 사서에게 놓으면 맡길 수 있습니다"
-        onDragOver={(event) => (event.preventDefault(), setIsDraggingOverMap(true))}
-        onDragLeave={() => setIsDraggingOverMap(false)}
-        onDrop={handOffDroppedText}
-      >
-        <canvas ref={mapCanvas} width={LibraryMap.width * MAP_SCALE} height={mapHeight * MAP_SCALE} onClick={openWhatWasClicked} />
-        {isDraggingOverMap && <div class="drophint">여기에 놓으면 {withParticle(library.librarianName, '이', '가')} 받아요</div>}
+      {/* 프로토타입 v2와 같은 배치: 위 = 지도 | 도서관 현황 · 활동 기록, 아래 = 오늘 추천 | 대출 카드 · 도장판 */}
+      <section class="stage" aria-label="내 도서관">
+        <div class="mapwrap">
+          <div
+            class={`map ${isDraggingOverMap ? 'drop' : ''}`}
+            aria-label="내 도서관 건물 지도. 링크를 끌어 사서에게 놓으면 맡길 수 있습니다"
+            onDragOver={(event) => (event.preventDefault(), setIsDraggingOverMap(true))}
+            onDragLeave={() => setIsDraggingOverMap(false)}
+            onDrop={handOffDroppedText}
+          >
+            <canvas ref={mapCanvas} width={LibraryMap.width * MAP_SCALE} height={mapHeight * MAP_SCALE} onClick={openWhatWasClicked} />
+            {isDraggingOverMap && <div class="drophint">여기에 놓으면 {withParticle(library.librarianName, '이', '가')} 받아요</div>}
+          </div>
+          <div class="mapcap">MAP · 1F — 링크를 끌어 사서에게 놓아 보세요. 방을 누르면 서가가 열려요</div>
+          {librarianSays && <Dialog name={library.librarianName} say={librarianSays} onClose={() => setLibrarianSays(null)} />}
+        </div>
+        <LibrarySidebar lib={library} h={sidebarHandlers} />
       </section>
-      {librarianSays && <Dialog name={`사서 ${library.librarianName}`} say={librarianSays} onClose={() => setLibrarianSays(null)} />}
-      <section class="panel">
-        <h2>
-          오늘 추천
-          {sonia.ai.isEnabled && itemsInNewBooks > 0 && (
-            <button class="btn sm" style={{ marginLeft: '8px' }} onClick={() => setOpenWindow({ kind: 'askLibrarian' })}>
-              {library.librarianName}에게 묻기
-            </button>
-          )}
-        </h2>
-        {picks.length > 0 ? (
-          <div class="recs">
-            {picks.map((key) => (
-              <RecCard key={key} lib={library} k={key} h={recommendationHandlers} />
-            ))}
-          </div>
-        ) : itemsInNewBooks > 0 ? (
-          <div class="state">
-            <b>오늘 고른 건 다 봤어요</b>
+      <section class="desk">
+        <section class="panel paper">
+          <h3>
+            오늘 추천 <span class="sk">NEW BOOKS: {itemsInNewBooks}</span>
+          </h3>
+          <div class="intro">
+            <img src="/sonia-portrait.png" alt="" draggable={false} />
             <p>
-              새로운 도서에 {itemsInNewBooks}권이 더 있어요.{' '}
-              {recommender.freshCandidates(library).length
-                ? '더 하고 싶으면 하나 더 골라 올게요.'
-                : '오늘은 더 고를 게 없어서 내일 다시 골라 올게요. 새로운 도서에서 직접 골라도 돼요.'}
+              {itemsInNewBooks
+                ? `"${SCREEN_TEXT.newBooks} ${itemsInNewBooks}권 중에서 오늘 해 볼 만한 것을 ${picks.length}개만 골라 왔어요. 할 일은 체크하면 해낸 거고, 지식은 펼쳐서 습득하거나 방출할 수 있어요."`
+                : `"${SCREEN_TEXT.newBooks}가 비어 있어요. 링크나 메모를 맡겨 주시면 오늘 해 볼 만한 걸 골라 올게요."`}
             </p>
-            <button class="btn pri" onClick={pickOneMore}>하나 더 골라 줘요</button>{' '}
-            <button class="btn" onClick={() => setOpenWindow({ kind: 'newBooks' })}>새로운 도서 보기</button>
           </div>
-        ) : (
-          <div class="state">
-            <b>{library.items.length ? '새로운 도서가 비었어요' : SCREEN_TEXT.emptyLibraryTitle}</b>
-            <p>{library.items.length ? '맡긴 자료를 모두 해내거나 습득했어요. 새 링크를 맡기면 사서가 다시 골라 올게요.' : SCREEN_TEXT.emptyLibraryBody}</p>
-            <button class="btn pri" onClick={openCapture}>{SCREEN_TEXT.handOffButton}</button>
-          </div>
-        )}
+          {picks.length > 0 ? (
+            <div class="recs">
+              {picks.map((key) => (
+                <RecCard key={key} lib={library} k={key} h={recommendationHandlers} />
+              ))}
+            </div>
+          ) : itemsInNewBooks > 0 ? (
+            <div class="state">
+              <b>오늘 고른 건 다 봤어요</b>
+              <p>
+                새로운 도서에 {itemsInNewBooks}권이 더 있어요.{' '}
+                {recommender.freshCandidates(library).length
+                  ? '더 하고 싶으면 하나 더 골라 올게요.'
+                  : '오늘은 더 고를 게 없어서 내일 다시 골라 올게요. 새로운 도서에서 직접 골라도 돼요.'}
+              </p>
+              <button class="btn pri" onClick={pickOneMore}>하나 더 골라 줘요</button>{' '}
+              <button class="btn" onClick={() => setOpenWindow({ kind: 'newBooks' })}>새로운 도서 보기</button>
+            </div>
+          ) : (
+            <div class="state">
+              <b>{library.items.length ? '새로운 도서가 비었어요' : SCREEN_TEXT.emptyLibraryTitle}</b>
+              <p>{library.items.length ? '맡긴 자료를 모두 해내거나 습득했어요. 새 링크를 맡기면 사서가 다시 골라 올게요.' : SCREEN_TEXT.emptyLibraryBody}</p>
+              <button class="btn pri" onClick={openCapture}>{SCREEN_TEXT.handOffButton}</button>
+            </div>
+          )}
+          {sonia.ai.isEnabled ? (
+            itemsInNewBooks > 0 && (
+              <button class="btn acc wide" onClick={() => setOpenWindow({ kind: 'askLibrarian' })}>
+                {library.librarianName}에게 묻기 · 오늘 상황에 맞게 골라 줘요
+              </button>
+            )
+          ) : (
+            <p class="aihint">
+              AI 도움(내 OpenAI API 키)을 켜면 오늘 상황을 말하고 사서에게 골라 달라고 할 수 있어요.{' '}
+              <button class="btn sm" onClick={() => setOpenWindow({ kind: 'settings' })}>AI 도움 켜기</button>
+            </p>
+          )}
+          <button class="btn wide" onClick={() => setOpenWindow({ kind: 'newBooks' })}>
+            {SCREEN_TEXT.newBooks} 모두 보기 ({itemsInNewBooks})
+          </button>
+        </section>
+        <StampCard lib={library} />
       </section>
       {captureDraft && <CaptureWindow lib={library} initial={captureDraft} onSubmit={submitCapture} onClose={() => setCaptureDraft(null)} />}
       {openWindow?.kind === 'newBooks' && <NewBooks lib={library} h={recommendationHandlers} onCapture={() => (closeWindow(), openCapture())} onClose={closeWindow} />}

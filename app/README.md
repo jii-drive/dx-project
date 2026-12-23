@@ -49,4 +49,12 @@ npm run build      # 타입 검사 후 dist/ 에 정적 파일
 
 ## 다음
 
-지표 동의 · 도서관 소식 · 크롬 안내 → 12/28 사용성 테스트 반영 → Cloudflare Pages 배포. v2의 가구 그림 · 걷는 사서도 옮깁니다.
+지표 동의 · 도서관 소식 · 크롬 안내 → 12/28 사용성 테스트 반영 → 테스터 초대 (배포는 12/23부터 Cloudflare Workers에서 됨, 아래 "배포"). v2의 가구 그림 · 걷는 사서도 옮깁니다.
+
+## 배포 (12/23)
+
+- 주소: https://sonia.jikim-true.workers.dev (링크를 아는 사람은 누구나 열 수 있음. 테스터 초대 전까지 공유하지 않음)
+- Cloudflare Workers & Pages → `sonia` (Workers). GitHub `jii-drive/dx-project`의 `main`에 푸시하면 자동으로 다시 배포
+- 설정: Path `app` · Build command `npm run build` · Deploy command `npx wrangler deploy --assets=./dist --name=sonia --compatibility-date=2026-12-01` · Preview builds 끔 · Cloudflare Access 끔
+- 저장소에 `wrangler` 설정 파일이 없어서 배포 로그에 `workers_dev` · `preview_urls` 기본값 경고가 나옴 (문제없음). 설정을 더 바꿀 일이 생기면 `app/wrangler.jsonc`로 옮김
+- Supabase 값(`VITE_SUPABASE_URL` · `VITE_SUPABASE_ANON_KEY`)은 빌드할 때 들어가므로 Settings → Build의 **빌드 변수**에 넣고 다시 배포 (런타임 변수가 아님)

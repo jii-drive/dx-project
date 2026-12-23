@@ -25,14 +25,14 @@
    - 승인된 리디렉션 URI: Supabase의 **Authentication → Providers → Google** 화면에 보이는 Callback URL (`https://<프로젝트>.supabase.co/auth/v1/callback`)
 3. 만든 클라이언트 ID · 비밀번호를 Supabase **Authentication → Providers → Google**에 넣고 켭니다
 4. Supabase **Authentication → URL Configuration**
-   - Site URL: 배포 주소 (예: `https://sonia.pages.dev`)
+   - Site URL: 배포 주소 (`https://sonia.jikim-true.workers.dev`)
    - Redirect URLs: 배포 주소와 `http://localhost:5173` 추가
 5. 동의 화면이 "테스트" 상태면 테스트 사용자로 등록한 Google 계정만 로그인됩니다. 베타 테스터가 많으면 "프로덕션으로 게시"합니다 (이메일 · 프로필만 쓰므로 Google 검수가 필요 없음)
 
 ## 4. 앱에 값 넣기
 
 - 내 컴퓨터: `app/.env.example`을 `app/.env.local`로 복사해 두 값을 채우고 `npm run dev` 다시 시작
-- Cloudflare Pages: 프로젝트 → Settings → Environment variables에 같은 이름으로 넣고 다시 배포
+- Cloudflare: Workers & Pages → `sonia` → Settings → Build → **빌드 변수(Build variables)**에 같은 이름으로 넣고 다시 배포. 빌드할 때 화면 코드에 들어가는 값이라 런타임 변수에 넣으면 적용되지 않음
 
 ## 5. 확인
 
