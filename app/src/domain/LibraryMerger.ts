@@ -64,6 +64,13 @@ export class LibraryMerger {
       librarianName: newerSettings.librarianName,
       telemetryConsent: newerSettings.telemetryConsent,
       settingsUpdatedAt: newerSettings.settingsUpdatedAt,
+      // 12/23 더한 설정: 값이 있을 때만 옮김 (옛 도서관과 합쳐도 필드가 undefined로 생기지 않게)
+      ...(newerSettings.calmerEffects !== undefined ? { calmerEffects: newerSettings.calmerEffects } : {}),
+      ...(newerSettings.newsWeekday !== undefined ? { newsWeekday: newerSettings.newsWeekday } : {}),
+      // 읽은 소식은 어느 쪽에서든 더 늦은 주를 남김 (한 기기에서 읽었으면 다른 기기에서도 다시 알리지 않게)
+      ...(mine.newsReadForWeekOf || theirs.newsReadForWeekOf
+        ? { newsReadForWeekOf: [mine.newsReadForWeekOf, theirs.newsReadForWeekOf].filter((d): d is string => !!d).sort().at(-1) }
+        : {}),
       createdAt: [mine.createdAt, theirs.createdAt].sort()[0],
       lastBackupAt: [mine.lastBackupAt, theirs.lastBackupAt].filter((d): d is string => !!d).sort().at(-1) ?? null,
       shelves,

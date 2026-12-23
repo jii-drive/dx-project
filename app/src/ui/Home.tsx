@@ -21,7 +21,9 @@ import { Dialog, type Say } from './Dialog';
 import { ConfirmImport, FolderWindow, type FolderHandlers } from './FolderWindow';
 import { KoreanText } from './KoreanText';
 import type { ShelfLevelUp } from '../domain/GrowthKeeper';
-import { LevelUp } from './LevelUp';
+import { LevelUp, type AddedPropView } from './LevelUp';
+import { NewsWindow, type NewsHandlers } from './NewsWindow';
+import type { LibraryNewsReport } from '../domain/LibraryNews';
 import { LibrarianWalker, type LibrarianPose } from './LibrarianWalker';
 import { LibraryMap, type WalkTarget } from './LibraryMap';
 import { MapLayout } from './MapLayout';
@@ -38,7 +40,8 @@ type OpenWindow =
   | { kind: 'newBooks' }
   | { kind: 'book'; itemId: string }
   | { kind: 'confirmRelease'; itemId: string }
-  | { kind: 'levelUp'; shelfName: string; change: ShelfLevelUp; returnTo: OpenWindow | null }
+  | { kind: 'news' }
+  | { kind: 'levelUp'; shelfName: string; change: ShelfLevelUp; addedProps: AddedPropView[]; stampsToNextProp: number; returnTo: OpenWindow | null }
   | { kind: 'shelf'; shelfId: string; tab?: ShelfTab; focusItemId?: string }
   | { kind: 'storage'; fromEmptyRoom?: boolean }
   | { kind: 'folder' }
@@ -58,6 +61,17 @@ const { withParticle, quotedWithObjectParticle: quoted, shelfTagOf, shelfTagFrom
  * 사서의 서비스(useSonia)에 "이렇게 바꿔 주세요"를 부탁해 새 도서관을 받고, saveLibrary로 저장한 뒤
  * 사서의 말(say) · 알림(toast)으로 결과를 알려 줄 뿐입니다.
  */
+/** 사서가 소식을 알릴 때 한 줄: 가장 자란 서가, 없으면 도장 수, 그것도 없으면 담담하게 */
+function newsHeadline(report: LibraryNewsReport): string {
+  const top = report.shelves.find((shelf) => shelf.levelAfter > shelf.levelBefore);
+  if (top) return `${top.name}${top.sizeAfter > top.sizeBefore ? '가 넓어지고' : '가'} LV.${top.levelAfter}이 됐어요.`;
+  if (report.stamps) return `지난 한 주 도장 ${report.stamps}개를 모았어요.`;
+  return '조용한 한 주였어요. 서가는 그대로 기다리고 있어요.';
+}
+
+/** 기기에서 "움직임 줄이기"를 켰는지 */
+const prefersReducedMotion = () => typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
+
 export function Home({ library, saveLibrary }: { library: Library; saveLibrary: (library: Library) => Promise<boolean> }) {
   const sonia = useSonia();
   const { growth, recommender, editor, handOff, backup, exporter, shelfRooms, settings } = sonia;
@@ -99,15 +113,26 @@ export function Home({ library, saveLibrary }: { library: Library; saveLibrary: 
   const latestLibrary = useRef(library);
   latestLibrary.current = library;
 
-  const [librarianSays, setLibrarianSays] = useState<Say | null>({
-    // 첫 인사는 사서가 자기 이름으로 합니다 (도서관 이름이 아니라, 12/23 기획자 요청)
-    text: `어서 오세요, ${library.libName}의 사서 ${withParticle(library.librarianName, '이에요', '예요')}.\n크롬 주소창의 링크를 끌어서 지도 위 저에게 놓아 주세요.`,
-  });
+  const [librarianSays, setLibrarianSays] = useState<Say | null>(() =>
+    // 소식 요일이 지나 읽지 않은 도서관 소식이 있으면, 첫 인사 대신 사서가 소식을 알림 (12/23, 창은 누르면 열림)
+    sonia.news.isNewsWaiting(library)
+      ? {
+          text: `${withParticle(library.librarianName, '이에요', '예요')}. 이번 주 도서관 소식이 왔어요!\n${newsHeadline(sonia.news.latest(library))}`,
+          choices: [{ label: '소식 보기', kind: 'pri', run: () => openNews() }, { label: '나중에' }],
+        }
+      : {
+          // 첫 인사는 사서가 자기 이름으로 합니다 (도서관 이름이 아니라, 12/23 기획자 요청)
+          text: `어서 오세요, ${library.libName}의 사서 ${withParticle(library.librarianName, '이에요', '예요')}.\n크롬 주소창의 링크를 끌어서 지도 위 저에게 놓아 주세요.`,
+        },
+  );
   const [captureDraft, setCaptureDraft] = useState<CaptureDraft | null>(null);
   const [isHandingOff, setIsHandingOff] = useState(false);
   const [isDraggingOverMap, setIsDraggingOverMap] = useState(false);
   const [toast, setToast] = useState('');
   const [openWindow, setOpenWindow] = useState<OpenWindow | null>(null);
+  // 나중에 끝나는 일(연출)이 "그때 열려 있던 창"을 알려고
+  const openWindowNow = useRef(openWindow);
+  openWindowNow.current = openWindow;
   // AI 도움이 켜지고 꺼질 때 화면을 다시 그리려고 (키는 도서관 밖, 이 브라우저에만 있으므로)
   const [, setAiVersion] = useState(0);
 
@@ -123,14 +148,22 @@ export function Home({ library, saveLibrary }: { library: Library; saveLibrary: 
   // 방 · 가구는 도서관이 바뀔 때만 따로 그려 두고(background), 매 장면에는 그 위에 걷는 사서만 다시 그립니다.
   const walker = useMemo(() => new LibrarianWalker(LibraryMap.librarianHome), []);
   const mapBackground = useMemo(() => document.createElement('canvas'), []);
+  /**
+   * LEVEL UP 연출 동안 지도 배경을 "오르기 전" 도서관으로 붙잡아 둠 (12/23).
+   * 새 소품이 내려앉거나 방이 넓어지는 순간에 놓아 주어(null), 바뀌는 모습을 사용자가 보게 합니다.
+   */
+  const [mapHeldAt, setMapHeldAt] = useState<Library | null>(null);
+  const libraryOnMap = mapHeldAt ?? library;
+  /** 방이 넓어질 때: 옛 지도 그림이 0.6초 동안 서서히 사라짐 */
+  const fadingMap = useRef<{ canvas: HTMLCanvasElement; startedAt: number; ms: number } | null>(null);
   useEffect(() => {
     mapBackground.width = mapWidth * mapGrid.cellPixels;
     mapBackground.height = mapHeight * mapGrid.cellPixels;
     const ctx = mapBackground.getContext('2d')!;
     ctx.setTransform(mapGrid.cellPixels, 0, 0, mapGrid.cellPixels, 0, 0);
     ctx.imageSmoothingEnabled = false;
-    libraryMap.paint(ctx, library);
-  }, [library, libraryMap, mapBackground, mapWidth, mapHeight, mapGrid]);
+    libraryMap.paint(ctx, libraryOnMap);
+  }, [libraryOnMap, libraryMap, mapBackground, mapWidth, mapHeight, mapGrid]);
   useEffect(() => {
     let frame = 0;
     const drawScene = (now: number) => {
@@ -139,6 +172,16 @@ export function Home({ library, saveLibrary }: { library: Library; saveLibrary: 
         const ctx = canvas.getContext('2d')!;
         ctx.setTransform(1, 0, 0, 1, 0, 0);
         ctx.drawImage(mapBackground, 0, 0);
+        const fading = fadingMap.current;
+        if (fading) {
+          const t = (now - fading.startedAt) / fading.ms;
+          if (t >= 1) fadingMap.current = null;
+          else {
+            ctx.globalAlpha = 1 - t;
+            ctx.drawImage(fading.canvas, 0, 0);
+            ctx.globalAlpha = 1;
+          }
+        }
         ctx.setTransform(mapGrid.cellPixels, 0, 0, mapGrid.cellPixels, 0, 0);
         walker.step();
         walker.paint(ctx, now);
@@ -378,18 +421,29 @@ export function Home({ library, saveLibrary }: { library: Library; saveLibrary: 
   /** 도장을 찍은 뒤: 저장 → 사서의 말 → 단계가 올랐으면 LEVEL UP 창 */
   const celebrateGrowth = async (result: GrowthResult, item: Item, action: 'completeTask' | 'absorb' | 'shelfChosen') => {
     const updated = withFreshRecommendations(result.library);
-    if (!(await saveLibrary(updated))) return;
+    const before = latestLibrary.current;
     const shelf = LibraryLookup.findShelf(updated, item.shelfId);
+    const levelUp = result.shelfLevelUp;
+    // LEVEL UP 연출(12/23): 연출 줄이기를 켰거나 기기가 움직임 줄이기면 하지 않고 창만 띄움
+    const showLevelUpOnMap = Boolean(levelUp && shelf && !updated.calmerEffects && !prefersReducedMotion());
+    // 연출 동안에는 보던 창을 잠시 내려 지도가 보이게 하고, LEVEL UP 창을 닫으면 그 창으로 돌아감
+    const windowBeforeLevelUp = openWindowNow.current;
+    if (showLevelUpOnMap) {
+      setMapHeldAt(before);
+      setOpenWindow(null);
+    }
+    if (!(await saveLibrary(updated))) return setMapHeldAt(null);
     // 사서의 몸짓: 서가에 꽂히면 책을 들고 그 서가로, 도장만 찍혔으면 그 서가로 가서 도장, 습득하며 위키에 넣으면 위키에 쓰는 모습
     if (shelf && result.newStamps.length) {
       const target: WalkTarget = { kind: 'shelf', shelfId: shelf.id };
-      await walkTo(target, { carrying: result.wasShelved }, updated);
+      await walkTo(target, { carrying: result.wasShelved }, showLevelUpOnMap ? before : updated);
       if (result.wroteToWiki) {
         walker.setPose({ writing: true });
         await pause(900);
       }
       walker.setPose({});
-      sparkleAt(target, updated, Boolean(result.shelfLevelUp));
+      if (showLevelUpOnMap && levelUp) await playLevelUpOnMap(updated, shelf.id, levelUp);
+      else sparkleAt(target, updated, Boolean(levelUp));
       comeBackToDeskSoon();
     } else sparkleAt({ kind: 'newBooks' }, updated);
     const tasksLeft = LibraryLookup.findItem(updated, item.id)?.tasks.filter((task) => !task.done).length ?? 0;
@@ -404,14 +458,55 @@ export function Home({ library, saveLibrary }: { library: Library; saveLibrary: 
     else if (result.wasShelved) setLibrarianSays({ text: `${titleOnly}의 할 일을 모두 해냈어요!\n${shelf!.name}에 꽂고 다 해냄 도장까지 찍었어요.` });
     else setLibrarianSays({ text: `대출 카드에 도장을 찍었어요.\n${titleOnly}에 할 일 ${tasksLeft}개가 남았어요. 모두 해내면 ${shelf!.name}에 꽂을게요.` });
     // LEVEL UP 창을 닫으면 보던 창(자료 펼치기 · 새로운 도서)으로 돌아갑니다
-    const levelUp = result.shelfLevelUp;
     if (levelUp && shelf)
       setOpenWindow((current) => ({
         kind: 'levelUp',
         shelfName: shelf.name,
         change: levelUp,
-        returnTo: current?.kind === 'levelUp' ? current.returnTo : current,
+        addedProps: libraryMap.addedPropsOf(updated, shelf.id, levelUp.fromLevel, levelUp.toLevel).map(({ prop, rect }) => ({ prop, placed: rect !== null })),
+        stampsToNextProp: growth.stampsToNextShelfLevel(growth.stampsOnShelf(updated, shelf.id).length),
+        returnTo: ((w) => (w?.kind === 'levelUp' ? w.returnTo : w))(showLevelUpOnMap ? windowBeforeLevelUp : current),
       }));
+  };
+
+  /**
+   * LEVEL UP을 지도에서 먼저 보여 줌 (12/23, 약 1.5초). 창은 이 연출이 끝난 뒤 뜹니다.
+   * 1) 방이 넓어졌으면 옛 지도가 0.6초 동안 사라지며 새 크기로 바뀜
+   * 2) 그 방만 밝게 두고 나머지를 어둡게
+   * 3) 새 소품이 제자리에 "톡" 내려앉고(평수가 그대로일 때), 사서가 기뻐함
+   */
+  const playLevelUpOnMap = async (updated: Library, shelfId: string, change: ShelfLevelUp) => {
+    const target: WalkTarget = { kind: 'shelf', shelfId };
+    try {
+      const grew = change.toSize > change.fromSize;
+      const added = libraryMap.addedPropsOf(updated, shelfId, change.fromLevel, change.toLevel).filter((a) => a.rect);
+      if (grew) {
+        const snapshot = document.createElement('canvas');
+        snapshot.width = mapBackground.width;
+        snapshot.height = mapBackground.height;
+        snapshot.getContext('2d')!.drawImage(mapBackground, 0, 0);
+        fadingMap.current = { canvas: snapshot, startedAt: performance.now(), ms: 600 };
+        setMapHeldAt(null);
+        await pause(650);
+      }
+      const room = libraryMap.roomOf(updated, target);
+      if (room) walker.spotlight(room, grew || !added.length ? 1400 : 2000);
+      await pause(250);
+      if (!grew && added.length) {
+        // 어떤 까닭으로 내려앉음이 끝나지 않아도 1.5초 뒤에는 넘어가 LEVEL UP 창이 꼭 뜨게
+        await Promise.race([Promise.all(added.map((a) => walker.dropProp(a.prop, a.rect!))), pause(1500)]);
+        setMapHeldAt(null);
+      } else {
+        setMapHeldAt(null);
+        for (const a of added) walker.sparkle(a.rect!, 30);
+      }
+      walker.setPose({ cheering: true });
+      sparkleAt(target, updated, true);
+      await pause(800);
+    } finally {
+      setMapHeldAt(null);
+      walker.setPose({});
+    }
   };
 
   const completeTask = (itemId: string, taskIndex: number) =>
@@ -562,7 +657,26 @@ export function Home({ library, saveLibrary }: { library: Library; saveLibrary: 
 
   // ── 지도 옆 도서관 현황 ─────────────────────────────────────
 
+  // ── 도서관 소식 (S11) ─────────────────────────────────────
+
+  /** 소식 창을 열고, 한 주 소식이면 읽음으로 남김 (그 주에는 사서가 다시 알리지 않음) */
+  const openNews = () => {
+    const current = latestLibrary.current;
+    const report = sonia.news.latest(current);
+    setOpenWindow({ kind: 'news' });
+    if (report.span === 'week' && current.newsReadForWeekOf !== report.weekOf)
+      void saveLibrary(editor.updateLibrarySettings(current, { newsReadForWeekOf: report.weekOf }));
+  };
+  const newsHandlers: NewsHandlers = {
+    storeShelf: (shelfId) => void storeShelf(shelfId),
+    keepWatching: (itemId) =>
+      void saveLibrary(recommender.keepWatching(library, itemId)).then((ok) => ok && setToast('알겠어요. 다음에 또 골라 올게요.')),
+    release: (itemId) => setOpenWindow({ kind: 'confirmRelease', itemId }),
+    openShelf: (shelfId) => setOpenWindow({ kind: 'shelf', shelfId }),
+  };
+
   const sidebarHandlers: SidebarHandlers = {
+    openNews,
     openNewBooks: () => setOpenWindow({ kind: 'newBooks' }),
     openShelf: (shelfId) => openShelfOrSuggestStoring(shelfId),
     openStorage: () => setOpenWindow({ kind: 'storage' }),
@@ -572,6 +686,11 @@ export function Home({ library, saveLibrary }: { library: Library; saveLibrary: 
   // ── 설정 · 사서에게 묻기 ───────────────────────────────────
 
   const settingsHandlers: SettingsHandlers = {
+    saveOptions: async (changes) => {
+      const ok = await saveLibrary(editor.updateLibrarySettings(library, changes));
+      if (ok) setToast(changes.newsWeekday !== undefined ? '소식 요일을 바꿨어요. 다음 소식부터 새 요일로 와요.' : changes.calmerEffects ? '연출을 줄였어요.' : '연출을 다시 켰어요.');
+      return ok;
+    },
     saveNames: async (libName, librarianName) => {
       const ok = await saveLibrary(editor.updateLibrarySettings(library, { libName, librarianName }));
       if (ok) setToast('이름을 바꿨어요.');
@@ -850,7 +969,7 @@ export function Home({ library, saveLibrary }: { library: Library; saveLibrary: 
             <div class="mapgrid" style={{ width: `${(mapWidth * mapGrid.cellPixels) / window.devicePixelRatio}px`, height: `${(mapHeight * mapGrid.cellPixels) / window.devicePixelRatio}px` }}>
             <canvas ref={mapCanvas} width={mapWidth * mapGrid.cellPixels} height={mapHeight * mapGrid.cellPixels} onClick={openWhatWasClicked} />
             {/* 이름표: 캔버스 글자 대신 화면 글자로 (서비스 글자 체계와 같은 크기 · 글꼴, 12/23) */}
-            {libraryMap.labels(library).map((label) => (
+            {libraryMap.labels(libraryOnMap).map((label) => (
               <span key={label.key} class={`maplabel ml-${label.tone}`} style={{ left: `${(label.x / mapWidth) * 100}%`, top: `${(label.y / mapHeight) * 100}%`, maxWidth: label.maxWidth ? `${(label.maxWidth / mapWidth) * 100}%` : undefined }}>
                 {label.name}
                 {label.detail && <small>{label.detail}</small>}
@@ -940,8 +1059,15 @@ export function Home({ library, saveLibrary }: { library: Library; saveLibrary: 
       {openWindow?.kind === 'confirmRelease' && (
         <ConfirmRelease title={LibraryLookup.findItem(library, openWindow.itemId)?.title ?? ''} onYes={() => releaseItem(openWindow.itemId)} onClose={closeWindow} />
       )}
+      {openWindow?.kind === 'news' && <NewsWindow lib={library} report={sonia.news.latest(library)} map={libraryMap} h={newsHandlers} onClose={closeWindow} />}
       {openWindow?.kind === 'levelUp' && (
-        <LevelUp shelfName={openWindow.shelfName} change={openWindow.change} onClose={() => setOpenWindow(openWindow.returnTo)} />
+        <LevelUp
+          shelfName={openWindow.shelfName}
+          change={openWindow.change}
+          addedProps={openWindow.addedProps}
+          stampsToNextProp={openWindow.stampsToNextProp}
+          onClose={() => setOpenWindow(openWindow.returnTo)}
+        />
       )}
       {openWindow?.kind === 'folder' && <FolderWindow lib={library} h={folderHandlers} onClose={closeWindow} />}
       {openWindow?.kind === 'confirmImport' && (

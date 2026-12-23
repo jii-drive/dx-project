@@ -11,6 +11,7 @@ import { ItemClassifier } from '../domain/ItemClassifier';
 import { ShelfRooms } from '../domain/ShelfRooms';
 import { LibraryEditor } from '../domain/LibraryEditor';
 import { LibraryFactory } from '../domain/LibraryFactory';
+import { LibraryNews } from '../domain/LibraryNews';
 import { LibraryMerger } from '../domain/LibraryMerger';
 import { MarkdownExporter } from '../domain/MarkdownExporter';
 import type { Clock, IdGenerator } from '../domain/model';
@@ -56,6 +57,8 @@ export class SoniaServices {
   readonly shelfRooms: ShelfRooms;
   readonly growth: GrowthKeeper;
   readonly recommender: DailyRecommender;
+  /** 도서관 소식 (일주일 요약, 12/23) */
+  readonly news: LibraryNews;
   readonly exporter: MarkdownExporter;
   readonly backup: BackupService;
   readonly merger: LibraryMerger;
@@ -75,6 +78,7 @@ export class SoniaServices {
     this.shelfRooms = new ShelfRooms(this.factory, this.settings);
     this.growth = new GrowthKeeper(parts.clock, parts.ids, this.editor, this.settings);
     this.recommender = new DailyRecommender(parts.clock, this.settings);
+    this.news = new LibraryNews(parts.clock, this.growth, this.settings);
     this.exporter = new MarkdownExporter();
     this.backup = new BackupService(parts.clock, this.exporter, this.settings);
     this.merger = new LibraryMerger();

@@ -185,7 +185,7 @@ export class LibraryEditor {
 
   // ── 도서관 설정 ───────────────────────────────────────────
 
-  updateLibrarySettings(library: Library, changes: Partial<Pick<Library, 'libName' | 'librarianName' | 'telemetryConsent'>>): Library {
+  updateLibrarySettings(library: Library, changes: Partial<Pick<Library, 'libName' | 'librarianName' | 'telemetryConsent' | 'calmerEffects' | 'newsWeekday' | 'newsReadForWeekOf'>>): Library {
     return { ...library, ...changes, settingsUpdatedAt: this.clock.now() };
   }
 

@@ -5,7 +5,7 @@ import { LibraryLookup } from '../domain/LibraryLookup';
 import type { Library, Shelf } from '../domain/model';
 import type { ShelfRooms } from '../domain/ShelfRooms';
 import { MapLayout, type Layout, type Point, type Rect } from './MapLayout';
-import { SHELF_THEMES, ThemedRoomPainter } from './ShelfThemes';
+import { SHELF_THEMES, ThemedRoomPainter, type PlacedProp, type Prop, type ShelfTheme } from './ShelfThemes';
 
 export type { Point, Rect } from './MapLayout';
 
@@ -136,6 +136,42 @@ export class LibraryMap {
   // ── 그리기 ───────────────────────────────────────────────
 
   /** 움직이지 않는 부분 (방 · 가구 · 이름표). 도서관이 바뀔 때만 다시 그립니다 */
+  /**
+   * 그 서가 방에 지금 놓인 테마 소품과 자리 (그리지는 않고 자리만 셈).
+   * LEVEL UP 연출이 "새 소품이 놓일 자리"를 찾으려고 씁니다 (12/23).
+   */
+  placedPropsOf(library: Library, shelfId: string): PlacedProp[] {
+    const shelf = LibraryLookup.findShelf(library, shelfId);
+    const theme = shelf && SHELF_THEMES[shelf.kind];
+    const r = this.layout(library).rooms.get(shelfId);
+    if (!shelf || !theme || !r) return [];
+    const placed: PlacedProp[] = [];
+    const level = this.growth.shelfLevelFor(this.growth.stampsOnShelf(library, shelfId).length);
+    this.placeThemeProps(new ThemedRoomPainter(() => {}, (p) => placed.push(p)), r, theme, level);
+    return placed;
+  }
+
+  /**
+   * LV이 fromLevel → toLevel로 오르며 새로 생긴 소품과 그 자리.
+   * 방이 좁아 아직 못 놓인 소품은 rect가 null입니다 (방이 넓어지면 놓임).
+   */
+  addedPropsOf(library: Library, shelfId: string, fromLevel: number, toLevel: number): { prop: Prop; rect: Rect | null }[] {
+    const shelf = LibraryLookup.findShelf(library, shelfId);
+    const theme = shelf && SHELF_THEMES[shelf.kind];
+    if (!theme) return [];
+    const placed = this.placedPropsOf(library, shelfId);
+    return ThemedRoomPainter.propsAddedBetween(theme, fromLevel, toLevel).map((added) => ({
+      prop: added.prop,
+      rect: placed.find((p) => p.where === added.where && p.index === added.index)?.rect ?? null,
+    }));
+  }
+
+  /** 벽 소품 · 바닥 소품 놓기 (그리기와 자리 세기가 같은 규칙을 쓰게 한곳에) */
+  private placeThemeProps(painter: ThemedRoomPainter, r: Rect, theme: ShelfTheme, level: number) {
+    painter.paintWall(r, theme, level, r.x + 28);
+    painter.paintFloor(r, theme, level);
+  }
+
   paint(ctx: CanvasRenderingContext2D, library: Library): void {
     const fill: Fill = (x, y, w, h, color) => {
       ctx.fillStyle = color;
@@ -192,8 +228,7 @@ export class LibraryMap {
       const shelved = library.items.filter((item) => item.shelfId === shelf.id && item.where === 'shelf').length;
       painter.paintShell(r, theme);
       p.bookcase(r.x + 4, r.y + 3, 18, 30, seed, Math.min(1, 0.2 + shelved * 0.08));
-      painter.paintWall(r, theme, level, r.x + 28);
-      painter.paintFloor(r, theme, level);
+      this.placeThemeProps(painter, r, theme, level);
       if (!lit) {
         p.fill(r.x, r.y, r.w, r.h, 'rgba(6,4,12,.66)');
         p.glyph(r.x + r.w - 16, r.y + 5, ['.##..', '#....', '#....', '#....', '.##..'], '#e8e0f0');

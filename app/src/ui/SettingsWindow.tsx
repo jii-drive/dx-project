@@ -1,6 +1,8 @@
 import { useState } from 'preact/hooks';
 import { explainAiError } from '../adapters/OpenAiHelper';
+import { DateMath } from '../domain/DateMath';
 import type { Library } from '../domain/model';
+import { WEEKDAY_NAMES } from './NewsWindow';
 import { useSonia } from './SoniaContext';
 import { Win } from './Win';
 
@@ -9,6 +11,8 @@ export interface SettingsHandlers {
   saveNames: (libName: string, librarianName: string) => Promise<boolean>;
   /** AI 도움이 켜지거나 꺼졌을 때 화면을 다시 그리게 함 */
   aiChanged: () => void;
+  /** 도서관 소식 요일 · 연출 줄이기 저장 (12/23). 실패하면 false */
+  saveOptions: (changes: Partial<Pick<Library, 'newsWeekday' | 'calmerEffects'>>) => Promise<boolean>;
 }
 
 /**
@@ -81,6 +85,35 @@ export function SettingsWindow({ lib, h, onClose }: { lib: Library; h: SettingsH
           이름 저장
         </button>
       </div>
+
+      <div class="sec">도서관 소식</div>
+      <div class="field">
+        <label for="set-news-day">소식이 오는 요일</label>
+        <select
+          id="set-news-day"
+          value={String(lib.newsWeekday ?? DateMath.weekdayOf(lib.createdAt))}
+          onChange={(e) => void h.saveOptions({ newsWeekday: Number(e.currentTarget.value) })}
+        >
+          {WEEKDAY_NAMES.map((name, day) => (
+            <option value={String(day)}>
+              {name}
+              {lib.newsWeekday === undefined && day === DateMath.weekdayOf(lib.createdAt) ? ' (도서관을 처음 연 요일)' : ''}
+            </option>
+          ))}
+        </select>
+        <small>
+          일주일에 한 번, 이 요일에 사서가 지난 7일의 도서관 소식(해낸 일 · 자란 서가 · 지난주와 이번 주 지도 · 오래 남은 책)을 알려 드려요.
+          처음에는 도서관을 처음 연 날의 요일로 정해져 있고, 바꾸면 다음 소식부터 새 요일로 와요. 소식은 오른쪽 "도서관 소식 보기"에서 언제든 열 수 있어요.
+        </small>
+      </div>
+
+      <div class="sec">연출</div>
+      <label class="consent">
+        <span>
+          <input type="checkbox" checked={Boolean(lib.calmerEffects)} onChange={(e) => void h.saveOptions({ calmerEffects: e.currentTarget.checked })} /> 연출 줄이기
+        </span>
+      </label>
+      <p class="cap">켜면 LV이 오를 때 지도에서 방을 비추고 새 소품이 내려앉는 연출 없이, LEVEL UP 창만 바로 떠요. 기기에서 "동작 줄이기"를 켜 두었으면 이 설정과 상관없이 연출을 줄여요.</p>
 
       <div class="sec">AI 도움 (내 OpenAI 키)</div>
       <p>

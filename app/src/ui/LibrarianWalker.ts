@@ -1,10 +1,22 @@
 import type { Point, Rect } from './LibraryMap';
+import type { Prop } from './ShelfThemes';
 
 /** 사서가 지금 하는 몸짓: 책 들기 · 생각하기(읽는 중) · 쓰기(위키 · 정리) */
 export interface LibrarianPose {
   carrying?: boolean;
   thinking?: boolean;
   writing?: boolean;
+  /** LEVEL UP: 새 소품 옆에서 기뻐함 (머리 위 별) */
+  cheering?: boolean;
+}
+
+/** LEVEL UP 연출: 새 소품이 위에서 "톡" 내려앉음 */
+interface FallingProp {
+  prop: Prop;
+  rect: Rect;
+  startedAt: number;
+  ms: number;
+  landed: () => void;
 }
 
 interface Spark {
@@ -77,6 +89,10 @@ export class LibrarianWalker {
   private arrive: (() => void) | null = null;
   private sparks: Spark[] = [];
   private flash: { room: Rect; until: number } | null = null;
+  /** LEVEL UP 연출: 이 방만 밝게, 나머지는 살짝 어둡게 */
+  private spot: { room: Rect; until: number } | null = null;
+  /** 내려앉는 중인 소품들 (LV 하나에 벽 · 바닥 소품이 함께 생길 수 있어 여럿) */
+  private falling: FallingProp[] = [];
   /** 지금 서 있는 곳까지 책상에서 걸어온 길 (돌아갈 때 거꾸로 밟음) */
   private routeFromHome: Point[] = [];
   /** 마지막으로 무언가를 한 때 (한동안 한가하면 서가를 둘러보러 감) */
@@ -166,6 +182,33 @@ export class LibrarianWalker {
     this.flash = { room, until: performance.now() + ms };
   }
 
+  /** LEVEL UP 연출: 그 방만 밝게 두고 지도의 나머지를 어둡게 (ms 동안) */
+  spotlight(room: Rect, ms = 1600) {
+    if (this.reducedMotion) return;
+    this.spot = { room, until: performance.now() + ms };
+  }
+
+  /**
+   * LEVEL UP 연출: 새 소품이 제자리 위 14칸에서 내려앉음. 내려앉으면 풀리는 약속.
+   * 지도 배경은 아직 소품이 없는 그림이어야 하고(화면이 붙잡아 둠), 내려앉은 뒤 배경을 바꿉니다.
+   */
+  dropProp(prop: Prop, rect: Rect, ms = 450): Promise<void> {
+    if (this.reducedMotion) return Promise.resolve();
+    return new Promise((resolve) => {
+      const falling: FallingProp = { prop, rect, startedAt: performance.now(), ms, landed: resolve };
+      this.falling.push(falling);
+      // 탭이 가려져 그림이 멈춰도 연출이 화면을 붙잡지 않게
+      setTimeout(() => this.landFallingProp(falling), ms + 400);
+    });
+  }
+
+  private landFallingProp(falling: FallingProp) {
+    if (!this.falling.includes(falling)) return;
+    this.falling = this.falling.filter((f) => f !== falling);
+    this.sparkle(falling.rect, 30);
+    falling.landed();
+  }
+
   /** 한 장면만큼 움직임 */
   step() {
     if (!this.path.length) return;
@@ -191,6 +234,25 @@ export class LibrarianWalker {
       ctx.fillStyle = color;
       ctx.fillRect(Math.floor(x), Math.floor(y), w, h);
     };
+    if (this.spot) {
+      // 방 둘레 네 조각만 어둡게 칠해 그 방이 "비춰진" 듯 보이게 (지도 전체 크기는 몰라도 되게 넉넉히)
+      const { x, y, w, h } = this.spot.room;
+      const shade = 'rgba(6,4,12,.55)';
+      const far = 4000;
+      F(-far, -far, far * 2, far + y - 2, shade);
+      F(-far, y + h + 2, far * 2, far, shade);
+      F(-far, y - 2, far + x - 2, h + 4, shade);
+      F(x + w + 2, y - 2, far, h + 4, shade);
+      if (now > this.spot.until) this.spot = null;
+    }
+    for (const falling of [...this.falling]) {
+      const { prop, rect, startedAt, ms } = falling;
+      const t = Math.min(1, (now - startedAt) / ms);
+      // 떨어지다 마지막에 한 번 살짝 튐
+      const drop = t < 0.8 ? (1 - (t / 0.8) ** 2) * 14 : Math.sin(((t - 0.8) / 0.2) * Math.PI) * 2;
+      prop.draw(F, rect.x, rect.y - drop);
+      if (t >= 1) this.landFallingProp(falling);
+    }
     if (this.flash) {
       if (Math.floor(now / 180) % 2) {
         ctx.strokeStyle = '#f4c542';
@@ -239,6 +301,12 @@ export class LibrarianWalker {
         for (let i = 0; i < 5; i++) F(this.x - 3 + i + tilt, bubbleY + 6 - i, 1, 1, '#7a1606');
         F(this.x - 4 + tilt, bubbleY + 7, 2, 1, '#231a12');
       }
+    } else if (this.pose.cheering) {
+      // 기뻐함: 머리 위 노란 별이 반짝
+      const big = Math.floor(now / 200) % 2;
+      F(this.x - 1, bubbleY + 1, 3, 7, '#f4c542');
+      F(this.x - 3, bubbleY + 3, 7, 3, '#f4c542');
+      if (big) F(this.x, bubbleY - 1, 1, 11, '#fff3b0');
     } else if (!moving) {
       // 한가할 때: 머리 위 느낌표가 둥실 (눌러 달라는 표시)
       F(this.x - 1, bubbleY + 2, 3, 4, '#d49b35');

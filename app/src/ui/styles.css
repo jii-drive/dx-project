@@ -223,3 +223,22 @@ body { margin: 0; background: var(--bg); color: var(--lite); font: var(--t-body)
 .next .sk { font: var(--t-cap) var(--px); color: var(--pri); }
 @media (max-width: 980px) { .stage { height: auto; grid-template-columns: 1fr; grid-template-rows: auto; } .mapwrap { height: 70vw; } .side .rooms, .side .log { max-height: 260px; } .side { border-left: 0; border-top: 3px solid #120c08; } .desk { grid-template-columns: 1fr; } }
 @media (max-width: 640px) { .q { grid-template-columns: 1fr; } .q .a { justify-content: flex-start; } .dlg img { width: 52px; height: 52px; } .hud nav { margin-left: 0; } }
+/* LEVEL UP 창의 새 소품 (12/23) */
+.levelup .newprops { display: flex; gap: 18px; justify-content: center; align-items: flex-end; margin: 10px 0 4px; flex-wrap: wrap; }
+.levelup .newprops figure { margin: 0; display: grid; justify-items: center; gap: 6px; }
+.levelup .newprops canvas { image-rendering: pixelated; background: #f3ebe0; border: 2px solid var(--ink); padding: 6px; }
+.levelup .newprops small { display: block; color: var(--sub); font-size: var(--t-cap); }
+/* S11 도서관 소식 (12/23) */
+.newsline { font-size: var(--t-title); margin: 0 0 10px; }
+.newsline b { color: var(--pri); margin-right: 6px; }
+.newsmaps { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin: 0 0 6px; }
+.newsmaps figure { margin: 0; }
+.newsmaps .minimap { width: 100%; height: auto; image-rendering: pixelated; border: 2px solid var(--ink); display: block; }
+.newsmaps figcaption { font-size: var(--t-cap); color: var(--sub); margin-top: 4px; }
+.newsshelves { list-style: none; padding: 0; margin: 0; display: grid; gap: 4px; }
+.newsshelves .plus { color: var(--pri); }
+.newsrow { display: flex; justify-content: space-between; align-items: center; gap: 12px; border-bottom: 1px dashed var(--line); padding: 6px 0; }
+.newsrow p { margin: 0; }
+.linkish { background: none; border: 0; padding: 0; font: inherit; color: var(--ink); text-decoration: underline; cursor: pointer; }
+.side .newslink { background: none; border: 0; padding: 0; font: inherit; color: #f0a35e; text-decoration: underline; cursor: pointer; }
+.set-row { display: flex; align-items: center; gap: 10px; }

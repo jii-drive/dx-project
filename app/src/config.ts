@@ -36,6 +36,9 @@ export const SONIA_SETTINGS = {
   /** 도서관 LV이 오르는 전체 도장 수 */
   stampsForLibraryLevel: [0, 5, 10, 15, 25, 40],
   /** 이 날 수만큼 해낸 일 · 맡긴 자료가 없으면 "불 꺼진 서가" */
+  /** 도서관 소식에 "오래 남은 새로운 도서"로 몇 권 보여 줄지, 며칠 지나면 오래 남은 것으로 볼지 (12/23) */
+  newsLongWaitingCount: 2,
+  newsLongWaitingDays: 7,
   daysUntilLightsOff: 7, // 12/23 V2 기획자 결정: 1주일 쓰지 않으면 불을 꺼 두고, 누르면 창고 보관을 제안
   /** 마지막 내보내기 뒤 며칠이 지나면 백업 알림을 띄울지 */
   backupReminderDays: 7,

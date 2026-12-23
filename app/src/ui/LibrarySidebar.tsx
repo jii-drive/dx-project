@@ -6,6 +6,8 @@ import type { Library } from '../domain/model';
 import { useSonia } from './SoniaContext';
 
 export interface SidebarHandlers {
+  /** 도서관 소식 (12/23) */
+  openNews: () => void;
   openNewBooks: () => void;
   openShelf: (shelfId: string) => void;
   openStorage: () => void;
@@ -86,7 +88,9 @@ export function LibrarySidebar({ lib, h }: { lib: Library; h: SidebarHandlers })
       )}
       </ul>
       <h2 class="second">ACTIVITY</h2>
-      <p class="sub">사서 활동 기록</p>
+      <p class="sub">
+        사서 활동 기록 · <button class="newslink" onClick={h.openNews}>도서관 소식 보기</button>
+      </p>
       <ul class="log" aria-label="사서 활동 기록">
         {lines.length ? (
           lines.map((line, index) => (

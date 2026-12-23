@@ -16,6 +16,12 @@ export class DateMath {
     return DateMath.toDay(new Date(year, month - 1, date + days));
   }
 
+  /** 그날의 요일 (0 = 일요일 ~ 6 = 토요일) */
+  static weekdayOf(day: Day): number {
+    const [year, month, date] = day.split('-').map(Number);
+    return new Date(year, month - 1, date).getDay();
+  }
+
   /** later - earlier 가 며칠인지 */
   static daysBetween(earlier: Day, later: Day): number {
     const [y1, m1, d1] = earlier.split('-').map(Number);

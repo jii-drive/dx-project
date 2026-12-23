@@ -152,8 +152,14 @@ export interface Library {
   lastBackupAt: Day | null;
   /** 사용 지표 동의: null = 아직 묻지 않음 */
   telemetryConsent: boolean | null;
-  /** 도서관 이름 · 사서 이름 · 지표 동의를 마지막으로 고친 시각 */
+  /** 도서관 이름 · 사서 이름 · 지표 동의 · 아래 설정을 마지막으로 고친 시각 */
   settingsUpdatedAt: Timestamp;
+  /** 연출 줄이기 (12/23): 켜면 LEVEL UP 때 지도 연출 없이 창만 띄움. 없으면 꺼짐 */
+  calmerEffects?: boolean;
+  /** 도서관 소식이 오는 요일 (0 = 일요일 ~ 6 = 토요일, 12/23). 없으면 도서관을 처음 연 날의 요일 */
+  newsWeekday?: number;
+  /** 마지막으로 읽은 도서관 소식의 주 (그 주가 시작한 날). 같은 주에는 사서가 다시 알리지 않음 */
+  newsReadForWeekOf?: Day;
 }
 
 /** 지금 시각 · 오늘 날짜를 알려 주는 것. 시험에서는 고정된 시계를 넣습니다 */
