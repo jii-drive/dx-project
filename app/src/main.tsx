@@ -1,11 +1,21 @@
 import { render } from 'preact';
-import { IdbStorage } from './adapters/idb-storage';
-import { noAI } from './adapters/no-ai';
+import { SoniaServices } from './services/SoniaServices';
 import { App } from './ui/App';
+import { SoniaContext } from './ui/SoniaContext';
+// 글꼴은 앱과 함께 올립니다 (12/23 기획자 결정, docs/grip T11).
+// 외부(Google Fonts · jsdelivr)에서 불러오면 로그인하지 않은 사람의 브라우저도 다른 서버에 요청을 보내게 되므로.
+import 'galmuri/dist/galmuri.css';
+import '@fontsource/noto-sans-kr/400.css';
+import '@fontsource/noto-sans-kr/700.css';
+import '@fontsource/silkscreen/400.css';
 import './ui/styles.css';
 
-// 구현을 고르는 곳은 여기 한 군데입니다. 화면은 Storage 인터페이스만 압니다.
-const storage = new IdbStorage();
-const ai = noAI; // 설정에서 키를 넣으면 OpenAI 제공자로 바꿈 (다음 단계)
+// 어떤 구현(저장소 · 서버 · AI)을 쓸지는 SoniaServices.forBrowser() 한 군데에서 정합니다.
+const services = SoniaServices.forBrowser();
 
-render(<App storage={storage} ai={ai} />, document.getElementById('app')!);
+render(
+  <SoniaContext.Provider value={services}>
+    <App />
+  </SoniaContext.Provider>,
+  document.getElementById('app')!,
+);

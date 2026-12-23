@@ -1,9 +1,9 @@
 import { useState } from 'preact/hooks';
-import { CFG, TEXT } from '../config';
-import { dayLabel } from '../domain/dates';
-import { isLit, lastActive, stageOf, stampsOf } from '../domain/growth';
-import { shelf, shelvedIn } from '../domain/library';
-import type { Library } from '../domain/schema';
+import { SCREEN_TEXT, SHELF_KINDS, SONIA_SETTINGS } from '../config';
+import { DateMath } from '../domain/DateMath';
+import { LibraryLookup } from '../domain/LibraryLookup';
+import type { Library } from '../domain/model';
+import { useSonia } from './SoniaContext';
 import { Win } from './Win';
 
 export interface ShelfHandlers {
@@ -16,18 +16,19 @@ export interface ShelfHandlers {
 /** S07 서가: 꽂힌 책 · 서가 위키 · 서가 설정 */
 export type ShelfTab = 'books' | 'wiki' | 'set';
 
-export function ShelfWindow({ lib, id, today, tab0, h, onClose }: { lib: Library; id: string; today: string; tab0?: ShelfTab; h: ShelfHandlers; onClose: () => void }) {
-  const s = shelf(lib, id);
+export function ShelfWindow({ lib, id, tab0, h, onClose }: { lib: Library; id: string; tab0?: ShelfTab; h: ShelfHandlers; onClose: () => void }) {
+  const { growth } = useSonia();
+  const s = LibraryLookup.findShelf(lib, id);
   const [tab, setTab] = useState<ShelfTab>(tab0 ?? 'books');
   const [wiki, setWiki] = useState<string | null>(null);
   const [name, setName] = useState(s?.name ?? '');
   const [nameErr, setNameErr] = useState('');
   if (!s) return null;
-  const books = shelvedIn(lib, id);
-  const stamps = stampsOf(lib, id);
-  const st = stageOf(stamps.length);
-  const next = CFG.stageAt[st + 1];
-  const lit = isLit(lib, id, today);
+  const books = LibraryLookup.itemsOnShelf(lib, id);
+  const stamps = growth.stampsOnShelf(lib, id);
+  const st = growth.shelfStageFor(stamps.length);
+  const next = SONIA_SETTINGS.stampsForShelfStage[st + 1];
+  const lit = growth.isShelfLit(lib, id);
 
   const saveName = async () => {
     const n = name.trim();
@@ -38,11 +39,11 @@ export function ShelfWindow({ lib, id, today, tab0, h, onClose }: { lib: Library
   };
 
   return (
-    <Win title={`${s.name} — LV.${st + 1} ${TEXT.stages[st]}`} onClose={onClose} wide>
+    <Win title={`${s.name} — LV.${st + 1} ${SCREEN_TEXT.shelfStageNames[st]}`} onClose={onClose} wide>
       <div class="meta">
         <span>도장 {stamps.length}개{next !== undefined ? ` · 다음 단계까지 ${next - stamps.length}개` : ''}</span>
         <span>꽂힌 책 {books.length}권</span>
-        <span>{lit ? '불 켜짐' : `불 꺼진 서가 · 마지막 활동 ${dayLabel(lastActive(lib, id))}`}</span>
+        <span>{lit ? '불 켜짐' : `불 꺼진 서가 · 마지막 활동 ${DateMath.shortLabel(growth.lastActiveDay(lib, id))}`}</span>
       </div>
       {!lit && <p class="cap">한동안 쓰지 않아 사서가 불을 잠시 꺼 두었어요. 책 · 단계 · 도장은 그대로이고, 자료 하나를 맡기거나 할 일 하나를 해내면 다시 켜져요.</p>}
       <div class="stamps" aria-label={`도장 ${stamps.length}개`}>
@@ -59,10 +60,10 @@ export function ShelfWindow({ lib, id, today, tab0, h, onClose }: { lib: Library
           <div class="list">
             {books.map((b) => (
               <button class="li" onClick={() => h.openBook(b.id)}>
-                <span class={`badge ${b.branch}`}>{TEXT.branch[b.branch]}</span>
+                <span class={`badge ${b.branch}`}>{SCREEN_TEXT.branchNames[b.branch]}</span>
                 <span class="t">
                   {b.title}
-                  <small>{b.shelvedAt ? `${dayLabel(b.shelvedAt)} 꽂힘` : ''}{b.inWiki ? ' · 위키에 있음' : ''}</small>
+                  <small>{b.shelvedAt ? `${DateMath.shortLabel(b.shelvedAt)} 꽂힘` : ''}{b.inWiki ? ' · 위키에 있음' : ''}</small>
                 </span>
               </button>
             ))}
@@ -111,27 +112,58 @@ export function ShelfWindow({ lib, id, today, tab0, h, onClose }: { lib: Library
   );
 }
 
-/** 빈 자리 · 빈 방을 누르면: 창고의 서가 다시 배치하기 */
-export function StorageWindow({ lib, onPlace, onClose }: { lib: Library; onPlace: (shelfId: string) => void; onClose: () => void }) {
+/**
+ * 빈 자리 · 빈 방을 누르면 여는 창.
+ * - 빈 방에서 열면: 새 서가 들이기 (12/23 기획자 결정, docs/grip T6) + 창고의 서가 다시 배치하기
+ * - 빈 자리(창고에 보관한 서가의 자리)에서 열면: 다시 배치하기만
+ */
+export function StorageWindow({
+  lib,
+  offerNewShelf,
+  onPlace,
+  onAddShelf,
+  onClose,
+}: {
+  lib: Library;
+  offerNewShelf: boolean;
+  onPlace: (shelfId: string) => void;
+  onAddShelf: (kind: string) => void;
+  onClose: () => void;
+}) {
+  const { growth, shelfRooms } = useSonia();
   const stored = lib.shelves.filter((s) => s.stored);
+  const canAdd = offerNewShelf && shelfRooms.hasEmptyRoom(lib);
   return (
-    <Win title="창고" onClose={onClose}>
+    <Win title={canAdd ? '빈 방' : '창고'} onClose={onClose}>
+      {canAdd && (
+        <>
+          <p class="cap">이 방에 들일 서가를 골라 주세요. 이름은 서가 설정에서 바꿀 수 있어요.</p>
+          <div style={{ display: "flex", flexWrap: "wrap", gap: "6px", marginBottom: "12px" }}>
+            {shelfRooms.kindsToOffer(lib).map(({ kind, alreadyHave }) => (
+              <button class="btn sm" onClick={() => onAddShelf(kind)} title={alreadyHave ? '이미 있는 종류예요. 하나 더 들일 수 있어요' : ''}>
+                {SHELF_KINDS[kind].name}
+                {alreadyHave ? ' (하나 더)' : ''}
+              </button>
+            ))}
+          </div>
+        </>
+      )}
       {stored.length ? (
         <>
           <p class="cap">창고에 보관한 서가예요. 다시 배치하면 원래 자리에 도장 · 단계 · 책 그대로 돌아와요.</p>
           <div class="list">
             {stored.map((s) => (
               <div class="li" style={{ cursor: 'default' }}>
-                <span class="t">{s.name}<small>도장 {stampsOf(lib, s.id).length}개 · 책 {shelvedIn(lib, s.id).length}권</small></span>
+                <span class="t">{s.name}<small>도장 {growth.stampsOnShelf(lib, s.id).length}개 · 책 {LibraryLookup.itemsOnShelf(lib, s.id).length}권</small></span>
                 <button class="btn sm pri" onClick={() => onPlace(s.id)}>다시 배치하기</button>
               </div>
             ))}
           </div>
         </>
-      ) : (
+      ) : canAdd ? null : (
         <div class="state">
           <b>창고가 비어 있어요</b>
-          <p>빈 방이에요. 새 서가 만들기는 다음 단계에서 열려요. 덜 볼 서가는 서가 설정에서 창고에 보관할 수 있어요.</p>
+          <p>덜 볼 서가는 서가 설정에서 창고에 보관할 수 있어요.</p>
         </div>
       )}
     </Win>

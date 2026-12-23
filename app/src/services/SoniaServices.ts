@@ -1,0 +1,112 @@
+import { IndexedDbLibraryStorage } from '../adapters/IndexedDbLibraryStorage';
+import { NoAiHelper } from '../adapters/NoAiHelper';
+import { createSupabaseConnection, SupabaseAccountGateway, SupabaseCloudLibraryStore, UnavailableAccountGateway } from '../adapters/SupabaseCloud';
+import { RandomIdGenerator, SystemClock } from '../adapters/SystemClock';
+import { SONIA_SETTINGS, type SoniaSettings } from '../config';
+import { BackupService } from '../domain/BackupService';
+import { DailyRecommender } from '../domain/DailyRecommender';
+import { GrowthKeeper } from '../domain/GrowthKeeper';
+import { ItemClassifier } from '../domain/ItemClassifier';
+import { ShelfRooms } from '../domain/ShelfRooms';
+import { LibraryEditor } from '../domain/LibraryEditor';
+import { LibraryFactory } from '../domain/LibraryFactory';
+import { LibraryMerger } from '../domain/LibraryMerger';
+import { MarkdownExporter } from '../domain/MarkdownExporter';
+import type { Clock, IdGenerator } from '../domain/model';
+import type { AccountGateway } from '../ports/AccountGateway';
+import type { AiHelper } from '../ports/AiHelper';
+import type { CloudLibraryStore } from '../ports/CloudLibraryStore';
+import type { LibraryStorage } from '../ports/LibraryStorage';
+import { HandOffService } from './HandOffService';
+import { LibraryKeeper } from './LibraryKeeper';
+import { LibrarySync, type PageVisibility, type Timers } from './LibrarySync';
+
+/** 바꿔 끼울 수 있는 부품들. 시험에서는 가짜를 넣습니다 */
+export interface SoniaParts {
+  clock: Clock;
+  ids: IdGenerator;
+  storage: LibraryStorage;
+  aiHelper: AiHelper;
+  cloud: CloudLibraryStore | null;
+  account: AccountGateway;
+  timers: Timers;
+  pageVisibility?: PageVisibility;
+  settings?: SoniaSettings;
+}
+
+/**
+ * 조립하는 곳 (Composition root): 어떤 구현을 쓸지는 여기 한 군데에서만 정합니다.
+ * 화면은 이 객체 하나를 받아 필요한 서비스를 꺼내 씁니다.
+ */
+export class SoniaServices {
+  readonly settings: SoniaSettings;
+  readonly clock: Clock;
+  readonly classifier: ItemClassifier;
+  readonly factory: LibraryFactory;
+  readonly editor: LibraryEditor;
+  readonly shelfRooms: ShelfRooms;
+  readonly growth: GrowthKeeper;
+  readonly recommender: DailyRecommender;
+  readonly exporter: MarkdownExporter;
+  readonly backup: BackupService;
+  readonly merger: LibraryMerger;
+  readonly handOff: HandOffService;
+  readonly keeper: LibraryKeeper;
+  readonly sync: LibrarySync;
+
+  constructor(parts: SoniaParts) {
+    this.settings = parts.settings ?? SONIA_SETTINGS;
+    this.clock = parts.clock;
+    this.classifier = new ItemClassifier();
+    this.factory = new LibraryFactory(parts.clock, parts.ids, this.settings);
+    this.editor = new LibraryEditor(parts.clock, parts.ids);
+    this.shelfRooms = new ShelfRooms(this.factory, this.settings);
+    this.growth = new GrowthKeeper(parts.clock, parts.ids, this.editor, this.settings);
+    this.recommender = new DailyRecommender(parts.clock, this.settings);
+    this.exporter = new MarkdownExporter();
+    this.backup = new BackupService(parts.clock, this.exporter, this.settings);
+    this.merger = new LibraryMerger();
+    this.handOff = new HandOffService(this.classifier, this.editor, this.recommender, parts.aiHelper);
+    this.keeper = new LibraryKeeper(parts.storage);
+    this.sync = new LibrarySync({
+      keeper: this.keeper,
+      storage: parts.storage,
+      cloud: parts.cloud,
+      account: parts.account,
+      merger: this.merger,
+      clock: parts.clock,
+      ids: parts.ids,
+      timers: parts.timers,
+      pageVisibility: parts.pageVisibility,
+      createEmptyLibrary: () => this.factory.createEmptyLibrary(),
+      settings: this.settings,
+    });
+  }
+
+  /** 브라우저에서 쓸 진짜 부품으로 조립 (main.tsx에서 한 번) */
+  static forBrowser(): SoniaServices {
+    const supabase = createSupabaseConnection(import.meta.env.VITE_SUPABASE_URL, import.meta.env.VITE_SUPABASE_ANON_KEY);
+    return new SoniaServices({
+      clock: new SystemClock(),
+      ids: new RandomIdGenerator(),
+      storage: new IndexedDbLibraryStorage(),
+      aiHelper: new NoAiHelper(), // 설정에서 키를 넣으면 OpenAI 도우미로 바꿈 (다음 단계)
+      cloud: supabase ? new SupabaseCloudLibraryStore(supabase) : null,
+      account: supabase ? new SupabaseAccountGateway(supabase, location.origin + location.pathname) : new UnavailableAccountGateway(),
+      timers: {
+        schedule: (callback, delayMs) => {
+          const handle = setTimeout(callback, delayMs);
+          return () => clearTimeout(handle);
+        },
+      },
+      pageVisibility: {
+        isVisible: () => document.visibilityState === 'visible',
+        onBecameVisible: (listener) => {
+          const whenVisible = () => document.visibilityState === 'visible' && listener();
+          document.addEventListener('visibilitychange', whenVisible);
+          return () => document.removeEventListener('visibilitychange', whenVisible);
+        },
+      },
+    });
+  }
+}

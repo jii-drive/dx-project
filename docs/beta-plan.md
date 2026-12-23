@@ -6,7 +6,7 @@
 
 | 항목 | 결정 | 이유 |
 |---|---|---|
-| 형태 | 정적 웹앱 (서버 없음) | 맡긴 자료를 서버로 보내지 않는다는 구조 결정을 지킴. 링크만으로 시작, 비용 0 |
+| 형태 | 정적 웹앱 + 선택 로그인 동기화 (12/22 바꿈) | 링크만으로 시작하고, Google로 로그인하면 Supabase에 백업 · 동기화해 테스트 뒤에도 끊김 없이 씀. 설계는 `docs/sync-design.md` |
 | 대상 | PC 크롬 테스터 | 끌어 놓기 · 폴더 연결이 크롬에서 됨. 다른 브라우저는 안내만 |
 | AI 도움 | 각자 OpenAI 키, 없으면 규칙 | 지금 구조(BYOK). 브라우저 직접 호출이 막히면 키를 저장하지 않는 중계를 둠 |
 | 사용 지표 | 동의한 사람만, 익명 숫자만 | 자료 내용 없이 맡긴 수 · 해낸 수 · 다시 온 날을 봄 |
@@ -22,6 +22,7 @@
 | 화면 | Preact (React와 같은 문법, 3KB) | 개발자 인계 시 React 경험으로 바로 읽힘. 대안: v2처럼 순수 TS(옮기기는 빠르지만 화면이 커지면 관리가 어려움) |
 | 도서관 지도 | 캔버스 모듈 (v2 그림 코드를 옮김) | 픽셀 그림 · 걷는 사서 유지 |
 | 저장 | IndexedDB (`idb` 라이브러리) | 브라우저 안 저장. 다음에 폴더 연결(File System Access)을 같은 인터페이스로 붙임 |
+| 계정 · 동기화 | Supabase (Google 로그인, Postgres + RLS, 서울) | 로그인 · DB · 접근 제한이 한곳에. 무료로 시작. 대안: Cloudflare D1(로그인을 직접 만들어야 함) |
 | 시험 | Vitest (도메인 규칙) + 손으로 흐름 점검표 | 분류 · 추천 · 도장 · 단계 계산은 자동 시험 |
 | 지표 받는 곳 | Google Apps Script + 시트 (설문에 쓴 방식) | 새 서비스 없이 바로. 숫자만 받음 |
 
@@ -30,19 +31,23 @@
 ```text
 app/
   src/
-    domain/      ← 순수 규칙. 브라우저 API를 부르지 않음 (CLAUDE.md 코드 원칙 2)
-      classify.ts   (서가 · 갈래 · 할 일 나누기 규칙)
-      recommend.ts  (오늘 추천 · 다른 거 · 나중에 · 넘긴 횟수)
-      growth.ts     (도장 · 서가 단계 · 도서관 LV · 불 꺼진 서가)
-      markdown.ts   (자료 · 위키 md 만들기, frontmatter)
-      schema.ts     (데이터 타입, schemaVersion, migrate)
+    domain/      ← 순수 규칙 클래스. 브라우저 API를 부르지 않고, 시각 · id는 Clock · IdGenerator로 받음 (CLAUDE.md 코드 원칙 2)
+      model.ts            (데이터 모양, SCHEMA_VERSION)        LibraryMigrator.ts  (옛 버전 옮기기)
+      ItemClassifier.ts   (서가 · 갈래 · 할 일 나누기 규칙)      LibraryFactory.ts   (새 도서관 · 서가)
+      LibraryEditor.ts    (자료 · 서가 고치기, 방출 기록)        GrowthKeeper.ts     (도장 · 단계 · 도서관 LV · 불 꺼진 서가)
+      DailyRecommender.ts (오늘 추천 · 다른 거 · 나중에)         MarkdownExporter.ts (소냐 폴더 md · frontmatter · 위키)
+      BackupService.ts    (내보내기 · 불러오기 · 백업 알림)      ZipArchive.ts       (zip 만들기 · 읽기)
+      LibraryMerger.ts    (두 기기의 도서관 합치기)              LibraryLookup.ts · DateMath.ts
     ports/       ← 갈아 끼울 경계 (인터페이스만)
-      storage.ts · ai.ts · capture.ts · telemetry.ts
+      LibraryStorage.ts · CloudLibraryStore.ts · AccountGateway.ts · AiHelper.ts · UsageMetrics.ts
     adapters/    ← 지금 구현 하나씩
-      idb-storage.ts · openai-provider.ts · no-ai.ts · drop-capture.ts · sheet-telemetry.ts
-    ui/          ← Preact 화면 (S01~S14, 11 화면 명세서의 ID를 그대로)
-    config.ts    ← 설정값 (recMax · laterDays · skipAsk · stageAt …)과 화면 문구
-  tests/
+      IndexedDbLibraryStorage.ts · SupabaseCloud.ts · NoAiHelper.ts · DroppedTextReader.ts · SystemClock.ts
+    services/    ← 규칙과 경계를 엮는 흐름
+      LibraryKeeper.ts (지금 도서관을 들고 있는 한 곳) · HandOffService.ts (맡기기) · LibrarySync.ts (동기화) · SoniaServices.ts (조립)
+    ui/          ← Preact 화면 (S01~S14, 11 화면 명세서의 ID를 그대로). useSonia()로 서비스를 꺼내 씀
+    config.ts    ← 설정값 SONIA_SETTINGS (recommendationsPerDay · daysToPostpone · stampsForShelfStage …)과 화면 문구 SCREEN_TEXT
+  supabase/      ← 서버 준비 SQL과 안내 (로그인 · 동기화를 쓸 때만)
+  tests/         ← Vitest. testWorld.ts의 가짜 시계 · 저장소 · 서버로 진짜 서비스를 시험
   worker/        ← (필요할 때만) AI 중계. 키를 저장 · 기록하지 않고 넘겨주기만
 ```
 
@@ -60,7 +65,7 @@ app/
 
 ## 5. 개인정보와 지표
 
-- 맡긴 자료 · 서가 이름 · 위키 · 키는 **그 브라우저에만** 있습니다. 화면에 "어디에 무엇이 저장되는지" 안내를 둡니다.
+- 로그인하지 않으면 맡긴 자료 · 서가 이름 · 위키는 **그 브라우저에만** 있습니다. Google로 로그인하면 도서관 전체와 계정 이메일이 서버(Supabase)에 저장됩니다. 로그인 전에 무엇이 가는지 보여 주고 **체크박스로 동의**를 받으며(안내 문서 `app/public/privacy.html`, 12/23), 설정에서 계정과 서버의 도서관을 지울 수 있습니다. **OpenAI 키는 로그인해도 그 브라우저에만** 둡니다. 글꼴(Galmuri · Noto Sans KR · Silkscreen)도 npm 패키지로 앱과 함께 올려, 로그인하지 않으면 외부 서버에 요청이 가지 않습니다(12/23).
 - 지표는 처음 쓸 때 동의를 묻고, 설정에서 언제든 끌 수 있습니다. 보내는 것은 무작위 익명 번호와 하루 단위 숫자(맡긴 수 · 해낸 수 · 습득 수 · 방출 수 · 서가 수 · 열어 본 날)뿐이고, 제목 · 링크 · 메모 · 서가 이름은 보내지 않습니다. 보내는 내용을 설정 화면에서 그대로 보여 줍니다.
 - AI 도움을 켜면 자료 제목과 짧은 요약만 사용자 키로 OpenAI에 갑니다(01 8절).
 
@@ -76,6 +81,7 @@ app/
 
 ## 7. 기획자가 할 일
 
+- Supabase 프로젝트 만들기(서울) → `app/supabase/README.md` 순서대로 SQL 실행 · Google 로그인 켜기 (Google Cloud에서 OAuth 클라이언트 만들기 포함)
 - Cloudflare 계정 만들기 → Pages에서 GitHub 저장소 `jii-drive/dx-project` 연결 (빌드 폴더 `app`, 명령 `npm run build`, 결과 `dist`)
 - 진짜 OpenAI 키로 브라우저 직접 호출이 되는지 한 번 확인 (안 되면 Worker 중계를 만듦)
 - 지표를 받을 Google 시트와 Apps Script 배포 (설문 때와 같은 방법, 안내는 따로 씀)
@@ -89,3 +95,10 @@ app/
 | OpenAI 브라우저 직접 호출이 막힘 (v2에서 CORS 오류) | 키를 저장하지 않는 Worker 중계. 그래도 키 없이 규칙으로 모든 흐름이 됨 |
 | 저장 모양이 베타 중에 바뀜 | `schemaVersion` + `migrate`, 불러오기 때 옛 버전도 옮김 |
 | 12/28 테스트 결과로 화면이 크게 바뀜 | 화면은 11 명세서의 ID 단위로 나눠 두고, 도메인 규칙은 화면과 분리 |
+
+## 부록: 서가 방 (12/23 기획자 결정, docs/grip T6)
+
+- 지금: 지도의 서가 방 6칸. 빈 방을 누르면 서가 종류를 골라 새 서가를 들입니다(`app/src/domain/ShelfRooms.ts`). 창고에 보관한 서가도 자기 자리를 지닙니다(다시 배치하면 같은 자리).
+- 다음 단계: 서가 미정 책이 설정값(`nn`)만큼 쌓이면 사서가 새 서가를 제안하고, 받아들이면 방을 늘립니다. `ShelfRooms`에 제안 규칙과 `roomCount` 늘리기를 더하면 되고, 지도는 방 수에 맞춰 줄이 늘어나게 만들어 두었습니다.
+- 알려진 한계: 두 도서관을 합쳐 서가가 6개를 넘으면 7번째부터는 지도에 보이지 않습니다(다음 단계에서 방 늘리기와 함께 풀 일).
+

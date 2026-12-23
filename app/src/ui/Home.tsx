@@ -1,339 +1,552 @@
-import { useEffect, useRef, useState } from 'preact/hooks';
-import { CFG, TEXT } from '../config';
-import { dayLabel } from '../domain/dates';
-import { absorb, completeTask, libLevel, type GrowthResult } from '../domain/growth';
-import { appendWiki, EditError, editTasks, moveItem, reclassify, setWhen, setWiki } from '../domain/edit';
-import { book, newBooks, releaseItem, renameShelf, setStored, shelf } from '../domain/library';
-import { wikiSection } from '../domain/markdown';
-import { deferPick, freshPicks, keepItem, pickOneMore, refreshDay, skipPick } from '../domain/recommend';
-import type { Item, Library } from '../domain/schema';
-import { textFromDrop } from '../adapters/drop-capture';
-import type { AIProvider } from '../ports/ai';
-import { classifyInput, handOffBulk, handOffLink, handOffMemo, place, type AiNote, type Ctx, type Outcome } from '../services/handoff';
+import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
+import { DroppedTextReader } from '../adapters/DroppedTextReader';
+import { SCREEN_TEXT } from '../config';
+import { BackupImportError } from '../domain/BackupService';
+import { DailyRecommender } from '../domain/DailyRecommender';
+import { DateMath } from '../domain/DateMath';
+import type { GrowthResult } from '../domain/GrowthKeeper';
+import { EditRefusedError } from '../domain/LibraryEditor';
+import { LibraryLookup } from '../domain/LibraryLookup';
+import { WhenToDo } from '../domain/WhenToDo';
+import type { Item, Library } from '../domain/model';
+import type { AiNote, HandOffOutcome } from '../services/HandOffService';
+import { AccountButton, AccountWindow, useSyncStatus } from './AccountWindow';
+import { BookWindow, ConfirmRelease, type BookHandlers } from './BookWindow';
+import { BrowserTools } from './BrowserTools';
 import { CaptureWindow, type CaptureSubmit } from './CaptureWindow';
 import { Dialog, type Say } from './Dialog';
-import { newId, today } from './env';
-import { draw, H, hit, W } from './map';
-import { BookWindow, ConfirmRelease, type BookHandlers } from './BookWindow';
+import { ConfirmImport, FolderWindow, type FolderHandlers } from './FolderWindow';
+import { KoreanText } from './KoreanText';
 import { LevelUp } from './LevelUp';
+import { LibraryMap } from './LibraryMap';
 import { NewBooks } from './NewBooks';
 import { RecCard, type RecHandlers } from './RecCard';
 import { ShelfWindow, StorageWindow, type ShelfHandlers, type ShelfTab } from './ShelfWindow';
-import { branchName, jo, qo, shelfTag, tag } from './text';
+import { useSonia } from './SoniaContext';
 
-const SCALE = 3;
+/** 지도 픽셀을 몇 배로 키워 그릴지 (픽셀 그림이 흐려지지 않게 정수배) */
+const MAP_SCALE = 3;
 
-type WinState = { k: 'new' } | { k: 'book'; id: string } | { k: 'release'; id: string } | { k: 'levelup'; shelfName: string; from: number; to: number; back: WinState | null } | { k: 'shelf'; id: string; tab?: ShelfTab } | { k: 'storage' };
+/** 지도 위에 떠 있는 창 하나 (한 번에 하나만) */
+type OpenWindow =
+  | { kind: 'newBooks' }
+  | { kind: 'book'; itemId: string }
+  | { kind: 'confirmRelease'; itemId: string }
+  | { kind: 'levelUp'; shelfName: string; fromStage: number; toStage: number; returnTo: OpenWindow | null }
+  | { kind: 'shelf'; shelfId: string; tab?: ShelfTab }
+  | { kind: 'storage'; fromEmptyRoom?: boolean }
+  | { kind: 'folder' }
+  | { kind: 'confirmImport'; importedLibrary: Library }
+  | { kind: 'account' };
 
-export function Home({ lib, ai, commit }: { lib: Library; ai: AIProvider; commit: (l: Library) => Promise<boolean> }) {
-  const cv = useRef<HTMLCanvasElement>(null);
-  const [say, setSay] = useState<Say | null>({ text: `어서 오세요, ${jo(lib.libName, '이에요', '예요')}.\n크롬 주소창의 링크를 끌어서 지도 위 저에게 놓아 주세요.` });
-  const [capture, setCapture] = useState<null | { tab: 'link' | 'memo'; text: string; err?: string }>(null);
-  const [busy, setBusy] = useState(false);
-  const [drag, setDrag] = useState(false);
+type CaptureDraft = { tab: 'link' | 'memo'; text: string; err?: string };
+
+const { withParticle, quotedWithObjectParticle: quoted, shelfTagOf, shelfTagFromName, branchNameOf } = KoreanText;
+
+/**
+ * 첫 화면: 머리띠(HUD) · 도서관 지도 · 사서 대화창 · 오늘 추천, 그리고 그 위에 뜨는 창들.
+ *
+ * 이 화면은 도메인 규칙을 직접 계산하지 않습니다.
+ * 사서의 서비스(useSonia)에 "이렇게 바꿔 주세요"를 부탁해 새 도서관을 받고, saveLibrary로 저장한 뒤
+ * 사서의 말(say) · 알림(toast)으로 결과를 알려 줄 뿐입니다.
+ */
+export function Home({ library, saveLibrary }: { library: Library; saveLibrary: (library: Library) => Promise<boolean> }) {
+  const sonia = useSonia();
+  const { growth, recommender, editor, handOff, backup, exporter, shelfRooms, settings } = sonia;
+  const libraryMap = useMemo(() => new LibraryMap(growth, shelfRooms), [growth, shelfRooms]);
+  const mapHeight = libraryMap.height(library);
+  const mapCanvas = useRef<HTMLCanvasElement>(null);
+  const syncStatus = useSyncStatus();
+
+  const [librarianSays, setLibrarianSays] = useState<Say | null>({
+    text: `어서 오세요, ${withParticle(library.libName, '이에요', '예요')}.\n크롬 주소창의 링크를 끌어서 지도 위 저에게 놓아 주세요.`,
+  });
+  const [captureDraft, setCaptureDraft] = useState<CaptureDraft | null>(null);
+  const [isHandingOff, setIsHandingOff] = useState(false);
+  const [isDraggingOverMap, setIsDraggingOverMap] = useState(false);
   const [toast, setToast] = useState('');
-  const [win, setWin] = useState<WinState | null>(null);
-  const total = lib.stamps.length;
-  const lv = libLevel(total);
-  const nextAt = CFG.libAt[lv + 1];
+  const [openWindow, setOpenWindow] = useState<OpenWindow | null>(null);
 
+  const totalStamps = library.stamps.length;
+  const libraryLevel = growth.libraryLevelFor(totalStamps);
+  const stampsForNextLevel = growth.stampsNeededForNextLibraryLevel(totalStamps);
+  const itemsInNewBooks = LibraryLookup.itemsWaitingInNewBooks(library).length;
+
+  // 도서관이 바뀔 때마다 지도를 다시 그림
   useEffect(() => {
-    const ctx = cv.current!.getContext('2d')!;
-    ctx.setTransform(SCALE, 0, 0, SCALE, 0, 0);
+    const ctx = mapCanvas.current!.getContext('2d')!;
+    ctx.setTransform(MAP_SCALE, 0, 0, MAP_SCALE, 0, 0);
     ctx.imageSmoothingEnabled = false;
-    draw(ctx, lib, today());
-  }, [lib]);
+    libraryMap.paint(ctx, library);
+  }, [library, libraryMap]);
 
+  // 알림은 잠시 보였다가 사라짐
   useEffect(() => {
     if (!toast) return;
-    const t = setTimeout(() => setToast(''), 2600);
-    return () => clearTimeout(t);
+    const timer = setTimeout(() => setToast(''), 2600);
+    return () => clearTimeout(timer);
   }, [toast]);
 
-  const ctx = (): Ctx => ({ lib, today: today(), newId, ai });
+  // 동기화가 알려 주는 일: 처음 로그인해 합쳤을 때 · 다른 기기에서 고친 것을 받았을 때
+  useEffect(
+    () =>
+      sonia.sync.onNotice((notice) => {
+        if (notice.kind === 'mergedOnFirstSignIn')
+          setLibrarianSays({
+            text: `로그인했어요! 이 브라우저의 책 ${notice.itemsOnThisDevice}권과 계정에 있던 책 ${notice.itemsInAccount}권을 합쳤어요.\n지금 도서관에는 ${notice.itemsAfterMerge}권이 있고, 도장은 양쪽 것을 모두 남겼어요.`,
+          });
+        else {
+          const parts = [notice.itemsAdded && `새 책 ${notice.itemsAdded}권`, notice.itemsRemoved && `방출된 책 ${notice.itemsRemoved}권`].filter(Boolean).join(' · ');
+          setToast(`다른 기기에서 고친 내용을 받아 왔어요 (${parts}).`);
+        }
+      }),
+    [sonia],
+  );
 
-  const aiLine = (n: AiNote, it: Item) =>
-    n === 'failed' ? '\n(AI 도움에 연결하지 못해 제목과 주소로 정했어요)' : n === 'off' && it.type === 'link' && it.branch === 'know' && !it.unreadable ? '\n(AI 도움이 꺼져 있어 요약은 비워 뒀어요)' : '';
+  // 이 브라우저가 다른 계정과 이어져 있거나, 처음 로그인에서 두 도서관을 어떻게 할지 정해야 하면 바로 물어봄
+  useEffect(() => {
+    if (syncStatus.kind === 'differentAccountLinked' || syncStatus.kind === 'firstSignInChoiceNeeded') setOpenWindow({ kind: 'account' });
+  }, [syncStatus.kind]);
 
-  const report = (next: Library, it: Item, n: AiNote) => {
-    if (it.unreadable) return setSay({ text: `어느 서가인지 모르겠어요. 서가 미정으로 새로운 도서에 둘게요.\n한 줄만 적어 주시면 다시 분류할게요.${aiLine(n, it)}` });
-    const head = `읽어 봤어요! ① 서가: ${shelfTag(next, it)} ② 갈래: ${branchName(it)}${it.branch === 'todo' ? ` ③ 할 일 ${it.tasks.length}개로 나눴어요` : ''}`;
-    const inRec = next.rec.picks.some((k) => k.split(':')[0] === it.id);
-    const tail = `새로운 도서에 ${qo(it.title)} 꽂았어요.${inRec ? (it.branch === 'todo' ? ' 첫 할 일은 오늘 추천에도 올려 뒀어요.' : ' 오늘 추천에도 올려 뒀어요.') : ''}`;
-    setSay({
-      text: `${head}\n${tail}${it.shelfId ? '' : '\n꽂을 서가를 못 정해 서가 미정으로 두었어요.'}${aiLine(n, it)}`,
-      choices: [{ label: '펼쳐 보기', kind: 'pri', run: () => setWin({ k: 'book', id: it.id }) }, { label: '계속하기' }],
+  /** 오늘 추천을 다시 채운 도서관 (자료가 늘거나 줄었을 때) */
+  const withFreshRecommendations = (changed: Library) => recommender.refreshForToday(changed).library;
+
+  // ── 맡기기 ────────────────────────────────────────────────
+
+  const aiNoteLine = (note: AiNote, item: Item) => {
+    if (note === 'failed') return '\n(AI 도움에 연결하지 못해 제목과 주소로 정했어요)';
+    const summaryWasSkipped = note === 'off' && item.type === 'link' && item.branch === 'know' && !item.unreadable;
+    return summaryWasSkipped ? '\n(AI 도움이 꺼져 있어 요약은 비워 뒀어요)' : '';
+  };
+
+  /** 맡긴 자료를 사서가 어떻게 읽었는지 알려 줌 (① 서가 ② 갈래 ③ 할 일 수) */
+  const tellWhatLibrarianRead = (updated: Library, item: Item, note: AiNote) => {
+    if (item.unreadable)
+      return setLibrarianSays({ text: `어느 서가인지 모르겠어요. 서가 미정으로 새로운 도서에 둘게요.\n한 줄만 적어 주시면 다시 분류할게요.${aiNoteLine(note, item)}` });
+    const howItWasRead = `읽어 봤어요! ① 서가: ${shelfTagOf(updated, item)} ② 갈래: ${branchNameOf(item)}${item.branch === 'todo' ? ` ③ 할 일 ${item.tasks.length}개로 나눴어요` : ''}`;
+    const isRecommendedToday = updated.recommendations.picks.some((key) => DailyRecommender.itemIdOf(key) === item.id);
+    const recommendationNote = isRecommendedToday ? (item.branch === 'todo' ? ' 첫 할 일은 오늘 추천에도 올려 뒀어요.' : ' 오늘 추천에도 올려 뒀어요.') : '';
+    setLibrarianSays({
+      text: `${howItWasRead}\n새로운 도서에 ${quoted(item.title)} 꽂았어요.${recommendationNote}${item.shelfId ? '' : '\n꽂을 서가를 못 정해 서가 미정으로 두었어요.'}${aiNoteLine(note, item)}`,
+      choices: [{ label: '펼쳐 보기', kind: 'pri', run: () => setOpenWindow({ kind: 'book', itemId: item.id }) }, { label: '계속하기' }],
     });
   };
 
-  const settle = async (o: Outcome) => {
-    if (o.k === 'duplicate') return setSay({ text: `이미 맡겨 주신 자료예요. ${qo(o.item.title).slice(0, -1)}`, choices: [{ label: '괜찮아요' }] });
-    if (o.k === 'stored') {
-      const name = o.shelfName;
-      const finishWith = async (replace: boolean) => {
-        const r = place(ctx(), o.analysis, o.aiNote, replace);
-        if (await commit(r.lib)) report(r.lib, r.item, o.aiNote);
+  const finishHandOff = async (outcome: HandOffOutcome) => {
+    if (outcome.kind === 'alreadyHandedOff')
+      return setLibrarianSays({ text: `이미 맡겨 주신 자료예요. 「${outcome.existingItem.title}」`, choices: [{ label: '괜찮아요' }] });
+    if (outcome.kind === 'shelfIsInStorage') {
+      const shelfName = outcome.storedShelfName;
+      const placeAndTell = async (bringShelfBack: boolean) => {
+        const placed = handOff.placeInNewBooks(library, outcome.analysis, outcome.aiNote, bringShelfBack);
+        if (await saveLibrary(placed.library)) tellWhatLibrarianRead(placed.library, placed.item, outcome.aiNote);
       };
-      return setSay({
-        text: `${name.replace(/\s*서가$/, '')} 책 같아요. ${jo(name, '은', '는')} 창고에 보관해 두었는데, ${jo(name, '을', '를')} 다시 배치할까요?`,
+      return setLibrarianSays({
+        text: `${shelfName.replace(/\s*서가$/, '')} 책 같아요. ${withParticle(shelfName, '은', '는')} 창고에 보관해 두었는데, ${withParticle(shelfName, '을', '를')} 다시 배치할까요?`,
         choices: [
-          { label: '다시 배치하기', kind: 'pri', run: () => finishWith(true) },
-          { label: '아니요, 새로운 도서에만', run: () => finishWith(false) },
+          { label: '다시 배치하기', kind: 'pri', run: () => placeAndTell(true) },
+          { label: '아니요, 새로운 도서에만', run: () => placeAndTell(false) },
         ],
       });
     }
-    if (await commit(o.lib)) report(o.lib, o.item, o.aiNote);
+    if (await saveLibrary(outcome.library)) tellWhatLibrarianRead(outcome.library, outcome.item, outcome.aiNote);
   };
 
-  const run = async (job: () => Promise<void>) => {
-    if (busy) return setToast('잠시만요, 앞의 책을 꽂는 중이에요.');
-    setBusy(true);
-    setSay({ text: '읽어 보는 중이에요…' });
+  /** 맡기기는 한 번에 하나씩 (앞의 책을 꽂는 동안 또 받으면 도서관이 엇갈릴 수 있어서) */
+  const handOffOneAtATime = async (job: () => Promise<void>) => {
+    if (isHandingOff) return setToast('잠시만요, 앞의 책을 꽂는 중이에요.');
+    setIsHandingOff(true);
+    setLibrarianSays({ text: '읽어 보는 중이에요…' });
     try {
       await job();
     } finally {
-      setBusy(false);
+      setIsHandingOff(false);
     }
   };
 
-  const submit = (s: CaptureSubmit) => {
-    setCapture(null);
-    if (s.k === 'link') return run(async () => settle(await handOffLink(s.link, ctx())));
-    if (s.k === 'memo') return run(async () => settle(handOffMemo(s.text, ctx(), { branch: s.branch, shelfId: s.shelfId })));
-    return run(async () => {
-      const r = await handOffBulk(s.text, ctx());
-      if (!(await commit(r.lib))) return;
-      const c = (f: (i: Item) => boolean) => r.added.filter(f).length;
-      const extra = [r.duplicates && `이미 맡긴 링크 ${r.duplicates}개`, r.skipped && `링크가 아닌 줄 ${r.skipped}개`].filter(Boolean).join(' · ');
-      setSay({
-        text: `옮기기 끝! 링크 ${r.added.length}개를 새로운 도서에 꽂았어요.\n할 일 ${c((i) => i.branch === 'todo')}권 · 지식 ${c((i) => i.branch === 'know' && !i.unreadable)}권 · 서가 미정 ${c((i) => !i.shelfId)}권${extra ? `\n(${extra}는 건너뜀)` : ''}`,
+  const submitCapture = (submitted: CaptureSubmit) => {
+    setCaptureDraft(null);
+    if (submitted.k === 'link') return handOffOneAtATime(async () => finishHandOff(await handOff.handOffLink(library, submitted.link)));
+    if (submitted.k === 'memo')
+      return handOffOneAtATime(async () => finishHandOff(handOff.handOffMemo(library, submitted.text, { branch: submitted.branch, shelfId: submitted.shelfId })));
+    return handOffOneAtATime(async () => {
+      const result = await handOff.handOffPastedLinks(library, submitted.text);
+      if (!(await saveLibrary(result.library))) return;
+      const count = (matches: (item: Item) => boolean) => result.addedItems.filter(matches).length;
+      const skippedNote = [result.alreadyHandedOffCount && `이미 맡긴 링크 ${result.alreadyHandedOffCount}개`, result.notALinkLineCount && `링크가 아닌 줄 ${result.notALinkLineCount}개`]
+        .filter(Boolean)
+        .join(' · ');
+      setLibrarianSays({
+        text: `옮기기 끝! 링크 ${result.addedItems.length}개를 새로운 도서에 꽂았어요.\n할 일 ${count((i) => i.branch === 'todo')}권 · 지식 ${count((i) => i.branch === 'know' && !i.unreadable)}권 · 서가 미정 ${count((i) => !i.shelfId)}권${skippedNote ? `\n(${skippedNote}는 건너뜀)` : ''}`,
       });
     });
   };
 
-  /** 꽂을 곳 서가가 창고에 있으면 먼저 다시 배치할지 묻고, 답하면 go를 이어서 부릅니다 */
-  const withPlaced = (itemId: string, go: (l: Library) => void) => {
-    const it = book(lib, itemId);
-    const s = it && shelf(lib, it.shelfId);
-    if (!s?.stored) return go(lib);
-    setSay({
-      text: `${jo(s.name, '은', '는')} 창고에 보관해 두었어요. ${jo(s.name, '을', '를')} 다시 배치하고 꽂을까요?`,
+  // ── 해내기 · 습득하기 · 방출하기 ───────────────────────────
+
+  /** 꽂을 곳 서가가 창고에 있으면 먼저 다시 배치할지 묻고, 답하면 continueWith를 이어서 부릅니다 */
+  const askToBringShelfBackIfStored = (itemId: string, continueWith: (base: Library) => void) => {
+    const item = LibraryLookup.findItem(library, itemId);
+    const shelf = item && LibraryLookup.findShelf(library, item.shelfId);
+    if (!shelf?.stored) return continueWith(library);
+    setLibrarianSays({
+      text: `${withParticle(shelf.name, '은', '는')} 창고에 보관해 두었어요. ${withParticle(shelf.name, '을', '를')} 다시 배치하고 꽂을까요?`,
       choices: [
-        { label: '다시 배치하기', kind: 'pri', run: () => go(setStored(lib, s.id, false)) },
+        { label: '다시 배치하기', kind: 'pri', run: () => continueWith(editor.setShelfStored(library, shelf.id, false)) },
         { label: '그만두기' },
       ],
     });
   };
 
-  const afterGrowth = async (r: GrowthResult, it: Item, verb: 'check' | 'absorb') => {
-    const next = refreshDay(r.lib, today()).lib;
-    if (!(await commit(next))) return;
-    const s = shelf(next, it.shelfId);
-    const left = book(next, it.id)?.tasks.filter((t) => !t.done).length ?? 0;
-    if (verb === 'absorb') setSay({ text: `${s!.name}에 ${qo(it.title)} 꽂았어요. 습득 도장을 찍고, 소냐 폴더에 md 파일로 남겼어요.` });
-    else if (!r.stamps.length) setSay({ text: `해냈어요! 꽂을 서가가 정해지면 다음부터 도장을 찍을게요.${left ? ` 할 일 ${left}개가 남았어요.` : ''}` });
-    else if (r.shelved) setSay({ text: `${qo(it.title).replace(/을$|를$/, '')}의 할 일을 모두 해냈어요!\n${s!.name}에 꽂고 다 해냄 도장까지 찍었어요.` });
-    else setSay({ text: `대출 카드에 도장을 찍었어요.\n${qo(it.title).replace(/을$|를$/, '')}에 할 일 ${left}개가 남았어요. 모두 해내면 ${s!.name}에 꽂을게요.` });
+  /** 도장을 찍은 뒤: 저장 → 사서의 말 → 단계가 올랐으면 LEVEL UP 창 */
+  const celebrateGrowth = async (result: GrowthResult, item: Item, action: 'completeTask' | 'absorb' | 'shelfChosen') => {
+    const updated = withFreshRecommendations(result.library);
+    if (!(await saveLibrary(updated))) return;
+    const shelf = LibraryLookup.findShelf(updated, item.shelfId);
+    const tasksLeft = LibraryLookup.findItem(updated, item.id)?.tasks.filter((task) => !task.done).length ?? 0;
+    const titleOnly = `「${item.title}」`;
+    if (action === 'shelfChosen')
+      setLibrarianSays({
+        text: `${shelf!.name}에 꽂기로 했어요. 서가가 정해지기 전에 해낸 일에도 도장 ${result.newStamps.length}개를 찍었어요.${result.wasShelved ? `\n할 일을 모두 해내서 ${shelf!.name}에 꽂았어요.` : ''}`,
+      });
+    else if (action === 'absorb') setLibrarianSays({ text: `${shelf!.name}에 ${quoted(item.title)} 꽂았어요. 습득 도장을 찍고, 소냐 폴더에 md 파일로 남겼어요.` });
+    else if (!result.newStamps.length) setLibrarianSays({ text: `해냈어요! 꽂을 서가가 정해지면 그때 도장을 찍어 드릴게요.${tasksLeft ? ` 할 일 ${tasksLeft}개가 남았어요.` : ''}` });
+    else if (result.wasShelved) setLibrarianSays({ text: `${titleOnly}의 할 일을 모두 해냈어요!\n${shelf!.name}에 꽂고 다 해냄 도장까지 찍었어요.` });
+    else setLibrarianSays({ text: `대출 카드에 도장을 찍었어요.\n${titleOnly}에 할 일 ${tasksLeft}개가 남았어요. 모두 해내면 ${shelf!.name}에 꽂을게요.` });
     // LEVEL UP 창을 닫으면 보던 창(자료 펼치기 · 새로운 도서)으로 돌아갑니다
-    if (r.levelUp && s) setWin((w) => ({ k: 'levelup', shelfName: s.name, from: r.levelUp![0], to: r.levelUp![1], back: w?.k === 'levelup' ? w.back : w }));
+    const levelUp = result.shelfLevelUp;
+    if (levelUp && shelf)
+      setOpenWindow((current) => ({
+        kind: 'levelUp',
+        shelfName: shelf.name,
+        fromStage: levelUp[0],
+        toStage: levelUp[1],
+        returnTo: current?.kind === 'levelUp' ? current.returnTo : current,
+      }));
   };
 
-  const check = (itemId: string, i: number) =>
-    withPlaced(itemId, (base) => {
-      const it = book(base, itemId)!;
-      afterGrowth(completeTask(base, itemId, i, today()), it, 'check');
+  const completeTask = (itemId: string, taskIndex: number) =>
+    askToBringShelfBackIfStored(itemId, (base) => {
+      const item = LibraryLookup.findItem(base, itemId)!;
+      void celebrateGrowth(growth.completeTask(base, itemId, taskIndex), item, 'completeTask');
     });
 
-  const doAbsorb = (itemId: string) =>
-    withPlaced(itemId, (base) => {
-      const it = book(base, itemId)!;
-      setWin(null);
-      afterGrowth(absorb(base, itemId, today()), it, 'absorb');
+  const absorbKnowledge = (itemId: string) =>
+    askToBringShelfBackIfStored(itemId, (base) => {
+      const item = LibraryLookup.findItem(base, itemId)!;
+      setOpenWindow(null);
+      void celebrateGrowth(growth.absorbKnowledge(base, itemId), item, 'absorb');
     });
 
-  const doRelease = async (itemId: string) => {
-    const it = book(lib, itemId);
-    if (!it) return;
-    if (!(await commit(refreshDay(releaseItem(lib, itemId), today()).lib))) return;
-    setWin(null);
-    setSay({ text: `${qo(it.title)} 방출했어요. 도장과 서가 단계는 그대로예요.`, choices: [{ label: '새로운 도서 보기', run: () => setWin({ k: 'new' }) }, { label: '계속하기' }] });
+  const releaseItem = async (itemId: string) => {
+    const item = LibraryLookup.findItem(library, itemId);
+    if (!item) return;
+    if (!(await saveLibrary(withFreshRecommendations(editor.releaseItem(library, itemId))))) return;
+    setOpenWindow(null);
+    setLibrarianSays({
+      text: `${quoted(item.title)} 방출했어요. 도장과 서가 단계는 그대로예요.`,
+      choices: [{ label: '새로운 도서 보기', run: () => setOpenWindow({ kind: 'newBooks' }) }, { label: '계속하기' }],
+    });
   };
 
-  const skip = async (k: string) => {
-    const r = skipPick(lib, k, today());
-    if (!(await commit(r.lib))) return;
-    const it = book(r.lib, k.split(':')[0])!;
-    if (r.askAgain) {
-      setWin(null);
-      return setSay({
-        text: `${qo(it.title)} ${r.lib.rec.skips[it.id]}번 넘기셨어요. 아직 볼 거예요?\n방출해도 되고, 며칠 미뤄 둬도 돼요. 아무 벌칙도 없어요.`,
+  // ── 오늘 추천에 답하기 ─────────────────────────────────────
+
+  const skipForToday = async (key: string) => {
+    const result = recommender.skipForToday(library, key);
+    if (!(await saveLibrary(result.library))) return;
+    const item = LibraryLookup.findItem(result.library, DailyRecommender.itemIdOf(key))!;
+    if (result.shouldAskIfStillWanted) {
+      setOpenWindow(null);
+      return setLibrarianSays({
+        text: `${quoted(item.title)} ${result.library.recommendations.skipCounts[item.id]}번 넘기셨어요. 아직 볼 거예요?\n방출해도 되고, 며칠 미뤄 둬도 돼요. 아무 벌칙도 없어요.`,
         choices: [
-          { label: '아직 볼게요', run: () => commit(keepItem(r.lib, it.id)).then((ok) => ok && setToast('알겠어요. 다음에 또 골라 올게요.')) },
-          { label: `${CFG.laterDays}일 미루기`, run: () => commit(deferPick(r.lib, k, today()).lib) },
-          { label: '방출하기', run: () => setWin({ k: 'release', id: it.id }) },
+          { label: '아직 볼게요', run: () => saveLibrary(recommender.keepWatching(result.library, item.id)).then((ok) => ok && setToast('알겠어요. 다음에 또 골라 올게요.')) },
+          { label: `${settings.daysToPostpone}일 미루기`, run: () => saveLibrary(recommender.postpone(result.library, key).library) },
+          { label: '방출하기', run: () => setOpenWindow({ kind: 'confirmRelease', itemId: item.id }) },
         ],
       });
     }
-    setToast(r.replacement ? '사서가 다른 걸 골라 왔어요. 넘긴 건 내일부터 다시 골라요.' : '지금은 더 고를 게 없어요. 넘긴 건 내일부터 다시 골라요.');
+    setToast(result.replacement ? '사서가 다른 걸 골라 왔어요. 넘긴 건 내일부터 다시 골라요.' : '지금은 더 고를 게 없어요. 넘긴 건 내일부터 다시 골라요.');
   };
 
-  const defer = async (k: string) => {
-    const r = deferPick(lib, k, today());
-    if (await commit(r.lib)) setToast(`${dayLabel(r.until)}에 다시 골라 올게요. 그때까지는 추천하지 않아요.`);
+  const postpone = async (key: string) => {
+    const result = recommender.postpone(library, key);
+    if (await saveLibrary(result.library)) setToast(`${DateMath.shortLabel(result.until)}에 다시 골라 올게요. 그때까지는 추천하지 않아요.`);
   };
 
-  const morePick = async () => {
-    const r = pickOneMore(lib, today());
-    if (!r.picked) return setToast('지금은 새로운 도서에 고를 게 없어요.');
-    if (await commit(r.lib)) setToast('사서가 하나 더 골라 왔어요.');
+  const pickOneMore = async () => {
+    const result = recommender.pickOneMore(library);
+    if (!result.picked) return setToast('지금은 새로운 도서에 고를 게 없어요.');
+    if (await saveLibrary(result.library)) setToast('사서가 하나 더 골라 왔어요.');
   };
 
-  const recH: RecHandlers = { open: (id) => setWin({ k: 'book', id }), check, skip, defer };
+  const recommendationHandlers: RecHandlers = {
+    open: (itemId) => setOpenWindow({ kind: 'book', itemId }),
+    check: completeTask,
+    skip: skipForToday,
+    defer: postpone,
+  };
 
-  const tidy = (l: Library) => refreshDay(l, today()).lib;
+  // ── 자료 펼치기 ───────────────────────────────────────────
 
-  const bookH: BookHandlers = {
-    check,
-    absorb: doAbsorb,
-    release: (id) => setWin({ k: 'release', id }),
-    move: async (id, shelfId) => {
-      if (!(await commit(tidy(moveItem(lib, id, shelfId))))) return;
-      const s = shelf(lib, shelfId);
-      setToast(s ? `꽂을 곳을 ${jo(tag(s.name), '으로', '로')} 바꿨어요.` : '서가 미정으로 두었어요.');
+  const bookHandlers: BookHandlers = {
+    check: completeTask,
+    absorb: absorbKnowledge,
+    release: (itemId) => setOpenWindow({ kind: 'confirmRelease', itemId }),
+    move: async (itemId, shelfId) => {
+      // 서가 미정에서 서가를 정했으면 밀린 도장부터 (docs/grip T8)
+      const moved = editor.moveItemToShelf(library, itemId, shelfId);
+      const caughtUp = growth.catchUpStampsAfterShelfChosen(moved, itemId);
+      if (caughtUp.newStamps.length || caughtUp.wasShelved) return celebrateGrowth(caughtUp, LibraryLookup.findItem(moved, itemId)!, 'shelfChosen');
+      if (!(await saveLibrary(withFreshRecommendations(moved)))) return;
+      const shelf = LibraryLookup.findShelf(library, shelfId);
+      setToast(shelf ? `꽂을 곳을 ${withParticle(shelfTagFromName(shelf.name), '으로', '로')} 바꿨어요.` : '서가 미정으로 두었어요.');
     },
-    editTasks: async (id, texts) => {
+    editTasks: async (itemId, taskLines) => {
       try {
-        if (!(await commit(tidy(editTasks(lib, id, texts))))) return '저장하지 못했어요. 다시 눌러 주세요.';
+        if (!(await saveLibrary(withFreshRecommendations(editor.rewriteTasks(library, itemId, taskLines))))) return '저장하지 못했어요. 다시 눌러 주세요.';
         setToast('할 일을 고쳤어요.');
         return null;
-      } catch (e) {
-        if (e instanceof EditError) return e.message;
-        throw e;
+      } catch (error) {
+        if (error instanceof EditRefusedError) return error.message;
+        throw error;
       }
     },
-    setWhen: async (id, i, when) => {
-      if (await commit(setWhen(lib, id, i, when))) setToast(when ? `${when}에 할게요. 그때쯤 알려 드릴게요.` : '할 때를 비워 두었어요.');
+    setWhen: async (itemId, taskIndex, when) => {
+      // 알림 대신, 고른 때가 되면 오늘 추천 맨 앞에 올림 (12/23 기획자 결정, docs/grip T7)
+      const updated = editor.setWhenToDoTask(library, itemId, taskIndex, when);
+      const dueOn = LibraryLookup.findItem(updated, itemId)?.tasks[taskIndex]?.dueOn;
+      if (await saveLibrary(updated)) setToast(WhenToDo.confirmationFor(when, dueOn, sonia.clock.today()));
     },
-    reclassify: async (id, hint) => {
-      const r = reclassify(lib, id, hint);
-      if (!(await commit(tidy(r.lib)))) return;
-      const s = shelf(r.lib, r.shelfId);
-      setSay({ text: s ? `알겠어요! ${s.name}에 꽂을게요. 할 일을 해내거나 습득하면 서가에 들어가요.` : '아직 어느 서가인지 모르겠어요. 꽂을 곳에서 서가를 직접 골라 주세요.' });
+    reclassify: async (itemId, hint) => {
+      const result = editor.reclassifyWithHint(library, itemId, hint, sonia.classifier);
+      const caughtUp = growth.catchUpStampsAfterShelfChosen(result.library, itemId);
+      if (caughtUp.newStamps.length || caughtUp.wasShelved) return celebrateGrowth(caughtUp, LibraryLookup.findItem(result.library, itemId)!, 'shelfChosen');
+      if (!(await saveLibrary(withFreshRecommendations(result.library)))) return;
+      const shelf = LibraryLookup.findShelf(result.library, result.shelfId);
+      setLibrarianSays({
+        text: shelf ? `알겠어요! ${shelf.name}에 꽂을게요. 할 일을 해내거나 습득하면 서가에 들어가요.` : '아직 어느 서가인지 모르겠어요. 꽂을 곳에서 서가를 직접 골라 주세요.',
+      });
     },
-    toWiki: async (id) => {
-      const it = book(lib, id);
-      const s = it && shelf(lib, it.shelfId);
-      if (!it || !s) return;
-      if (!(await commit(appendWiki(lib, s.id, id, wikiSection(it, []))))) return;
-      setWin(null);
-      setSay({
-        text: `${s.name} 위키에 ${qo(it.title).replace(/」을$|」를$/, '」')} 요약을 더하고 [[${it.title}]]로 엮어 두었어요.\n위키는 직접 고쳐도 돼요.`,
-        choices: [{ label: '위키 보기', kind: 'pri', run: () => setWin({ k: 'shelf', id: s.id, tab: 'wiki' }) }, { label: '계속하기' }],
+    toWiki: async (itemId) => {
+      const item = LibraryLookup.findItem(library, itemId);
+      const shelf = item && LibraryLookup.findShelf(library, item.shelfId);
+      if (!item || !shelf) return;
+      if (!(await saveLibrary(editor.appendToShelfWiki(library, shelf.id, itemId, exporter.wikiSectionFor(item))))) return;
+      setOpenWindow(null);
+      setLibrarianSays({
+        text: `${shelf.name} 위키에 「${item.title}」 요약을 더하고 [[${item.title}]]로 엮어 두었어요.\n위키는 직접 고쳐도 돼요.`,
+        choices: [{ label: '위키 보기', kind: 'pri', run: () => setOpenWindow({ kind: 'shelf', shelfId: shelf.id, tab: 'wiki' }) }, { label: '계속하기' }],
       });
     },
   };
 
-  const shelfH: ShelfHandlers = {
-    openBook: (id) => setWin({ k: 'book', id }),
-    saveWiki: async (id, text) => {
-      const ok = await commit(setWiki(lib, id, text));
-      if (ok) setToast('위키를 저장했어요.');
-      return ok;
+  // ── 서가 · 창고 ───────────────────────────────────────────
+
+  const shelfHandlers: ShelfHandlers = {
+    openBook: (itemId) => setOpenWindow({ kind: 'book', itemId }),
+    saveWiki: async (shelfId, wikiText) => {
+      const saved = await saveLibrary(editor.replaceShelfWiki(library, shelfId, wikiText));
+      if (saved) setToast('위키를 저장했어요.');
+      return saved;
     },
-    rename: async (id, name) => {
-      const ok = await commit(renameShelf(lib, id, name));
-      if (ok) setToast(`서가 이름을 ${jo(name, '으로', '로')} 바꿨어요.`);
-      return ok;
+    rename: async (shelfId, newName) => {
+      const saved = await saveLibrary(editor.renameShelf(library, shelfId, newName));
+      if (saved) setToast(`서가 이름을 ${withParticle(newName, '으로', '로')} 바꿨어요.`);
+      return saved;
     },
-    store: async (id) => {
-      const s = shelf(lib, id)!;
-      if (!(await commit(setStored(lib, id, true)))) return;
-      setWin(null);
-      setSay({ text: `${jo(s.name, '을', '를')} 창고에 보관했어요. 지도에는 빈 자리로 남고, 도장과 단계는 그대로예요.\n빈 자리를 누르면 언제든 다시 배치할 수 있어요.` });
+    store: async (shelfId) => {
+      const shelf = LibraryLookup.findShelf(library, shelfId)!;
+      if (!(await saveLibrary(editor.setShelfStored(library, shelfId, true)))) return;
+      setOpenWindow(null);
+      setLibrarianSays({
+        text: `${withParticle(shelf.name, '을', '를')} 창고에 보관했어요. 지도에는 빈 자리로 남고, 도장과 단계는 그대로예요.\n빈 자리를 누르면 언제든 다시 배치할 수 있어요.`,
+      });
     },
   };
 
-  const placeBack = async (id: string) => {
-    const s = shelf(lib, id)!;
-    if (!(await commit(setStored(lib, id, false)))) return;
-    setWin(null);
-    setSay({ text: `${jo(s.name, '을', '를')} 다시 배치했어요. 도장 · 단계 · 책 그대로예요.` });
+  /** 빈 방에 새 서가 들이기 (12/23 기획자 결정, docs/grip T6) */
+  const addNewShelf = async (kind: string) => {
+    const added = shelfRooms.addShelf(library, kind);
+    if (!(await saveLibrary(added.library))) return;
+    const shelf = LibraryLookup.findShelf(added.library, added.shelfId)!;
+    setOpenWindow(null);
+    setLibrarianSays({ text: `빈 방에 ${withParticle(shelf.name, '을', '를')} 들였어요. 이 서가 책을 맡기면 여기로 꽂을게요.` });
   };
 
-  const onDrop = (e: DragEvent) => {
-    e.preventDefault();
-    setDrag(false);
-    const text = textFromDrop(e.dataTransfer!);
-    const c = classifyInput(text);
-    if (c.k === 'link') return submit({ k: 'link', link: c.link });
-    if (c.k === 'bulk') return submit({ k: 'bulk', text });
-    if (c.k === 'notLink') return setCapture({ tab: 'link', text, err: '링크 모양이 아니에요 (https:// 로 시작하는 주소). 메모로 맡길까요?' });
+  const bringShelfBack = async (shelfId: string) => {
+    const shelf = LibraryLookup.findShelf(library, shelfId)!;
+    if (!(await saveLibrary(editor.setShelfStored(library, shelfId, false)))) return;
+    setOpenWindow(null);
+    setLibrarianSays({ text: `${withParticle(shelf.name, '을', '를')} 다시 배치했어요. 도장 · 단계 · 책 그대로예요.` });
   };
 
-  const onClick = (e: MouseEvent) => {
-    const r = cv.current!.getBoundingClientRect();
-    const t = hit(lib, ((e.clientX - r.left) / r.width) * W, ((e.clientY - r.top) / r.height) * H);
-    if (t === 'new') setWin({ k: 'new' });
-    else if (t === 'storage') setWin({ k: 'storage' });
-    else if (t?.startsWith('shelf:')) setWin({ k: 'shelf', id: t.slice(6) });
-    else if (t === 'folder') setToast('소냐 폴더는 다음 단계에서 열려요.');
+  // ── 소냐 폴더 · 내보내기 · 불러오기 ─────────────────────────
+
+  const exportNow = async () => {
+    const result = backup.createBackup(library);
+    const safeLibraryName = library.libName.replace(/[\\/:*?"<>|]/g, ' ').trim() || SCREEN_TEXT.defaultLibraryName;
+    const fileName = `${safeLibraryName}-${result.library.lastBackupAt}.zip`;
+    BrowserTools.downloadFile(fileName, result.zip, 'application/zip');
+    if (await saveLibrary(result.library)) setToast(`${fileName} 파일로 내보냈어요. 안전한 곳에 두세요.`);
   };
 
-  const nNew = newBooks(lib).length;
+  const folderHandlers: FolderHandlers = {
+    openBook: (itemId) => setOpenWindow({ kind: 'book', itemId }),
+    saveWiki: shelfHandlers.saveWiki,
+    exportNow,
+    pickImport: async (file) => {
+      try {
+        const importedLibrary = backup.readBackupFile(file.name, new Uint8Array(await file.arrayBuffer()));
+        setOpenWindow({ kind: 'confirmImport', importedLibrary });
+      } catch (error) {
+        setLibrarianSays({
+          text: `불러오지 못했어요. ${error instanceof BackupImportError ? error.message : '파일을 읽지 못했어요.'}\n지금 도서관은 그대로예요.`,
+          choices: [{ label: '다른 파일 고르기', kind: 'pri', run: () => setOpenWindow({ kind: 'folder' }) }, { label: '닫기' }],
+        });
+      }
+    },
+  };
+
+  const replaceWithImported = async (importedLibrary: Library) => {
+    if (!(await saveLibrary(withFreshRecommendations(importedLibrary)))) return;
+    setOpenWindow(null);
+    setLibrarianSays({
+      text: `「${importedLibrary.libName}」 백업을 불러왔어요. 서가 ${importedLibrary.shelves.length}개 · 자료 ${importedLibrary.items.length}권 · 도장 ${importedLibrary.stamps.length}개예요.`,
+    });
+  };
+
+  const backupReminder = backup.reminderFor(library);
+
+  // ── 지도 ─────────────────────────────────────────────────
+
+  const handOffDroppedText = (event: DragEvent) => {
+    event.preventDefault();
+    setIsDraggingOverMap(false);
+    const text = DroppedTextReader.readText(event.dataTransfer!);
+    const input = handOff.understandLinkBox(text);
+    if (input.kind === 'oneLink') return submitCapture({ k: 'link', link: input.link });
+    if (input.kind === 'manyLines') return submitCapture({ k: 'bulk', text });
+    if (input.kind === 'notALink') return setCaptureDraft({ tab: 'link', text, err: '링크 모양이 아니에요 (https:// 로 시작하는 주소). 메모로 맡길까요?' });
+  };
+
+  const openWhatWasClicked = (event: MouseEvent) => {
+    const box = mapCanvas.current!.getBoundingClientRect();
+    const spot = libraryMap.spotAt(
+      library,
+      ((event.clientX - box.left) / box.width) * LibraryMap.width,
+      ((event.clientY - box.top) / box.height) * mapHeight,
+    );
+    if (spot?.kind === 'newBooks') setOpenWindow({ kind: 'newBooks' });
+    else if (spot?.kind === 'storage') setOpenWindow({ kind: 'storage' });
+    else if (spot?.kind === 'emptyRoom') setOpenWindow({ kind: 'storage', fromEmptyRoom: true });
+    else if (spot?.kind === 'shelf') setOpenWindow({ kind: 'shelf', shelfId: spot.shelfId });
+    else if (spot?.kind === 'folder') setOpenWindow({ kind: 'folder' });
+  };
+
+  const openCapture = () => setCaptureDraft({ tab: 'link', text: '' });
+  const closeWindow = () => setOpenWindow(null);
+  const picks = library.recommendations.picks;
 
   return (
     <>
       <header class="hud">
-        <h1>{lib.libName}</h1>
-        <span class="lv">LV.{lv + 1}</span>
-        <span class="cap">STAMP {total}{nextAt ? `/${nextAt}` : ''}</span>
+        <h1>{library.libName}</h1>
+        <span class="lv">LV.{libraryLevel + 1}</span>
+        <span class="cap">
+          STAMP {totalStamps}
+          {stampsForNextLevel ? `/${stampsForNextLevel}` : ''}
+        </span>
         <nav>
-          <button class="btn sm" onClick={() => setWin({ k: 'new' })}>{TEXT.newBooks} ({nNew})</button>
-          <button class="btn sm" onClick={() => setToast('소냐 폴더는 다음 단계에서 열려요.')}>{TEXT.folder}</button>
-          <button class="btn pri" onClick={() => setCapture({ tab: 'link', text: '' })}>{TEXT.capture}</button>
+          <button class="btn sm" onClick={() => setOpenWindow({ kind: 'newBooks' })}>
+            {SCREEN_TEXT.newBooks} ({itemsInNewBooks})
+          </button>
+          <button class="btn sm" onClick={() => setOpenWindow({ kind: 'folder' })}>{SCREEN_TEXT.soniaFolder}</button>
+          <AccountButton onOpen={() => setOpenWindow({ kind: 'account' })} />
+          <button class="btn pri" onClick={openCapture}>{SCREEN_TEXT.handOffButton}</button>
         </nav>
       </header>
+      {backupReminder && (
+        <div class="backup" role="status">
+          <span>
+            {backupReminder.reason === 'neverBackedUp'
+              ? `맡긴 자료가 ${library.items.length}권이 되었어요. 아직 한 번도 내보내지 않았어요.`
+              : `마지막으로 내보낸 지 ${backupReminder.daysSinceLastBackup}일 지났어요.`}{' '}
+            {syncStatus.kind === 'upToDate' ? '서버에도 백업되고 있지만, 파일로도 내보내 두면 더 안전해요.' : '브라우저 데이터를 지우면 사라지니 내보내 두세요.'}
+          </span>
+          <button class="btn sm" onClick={exportNow}>내보내기</button>
+        </div>
+      )}
       <section
-        class={`map ${drag ? 'drop' : ''}`}
+        class={`map ${isDraggingOverMap ? 'drop' : ''}`}
         aria-label="내 도서관 건물 지도. 링크를 끌어 사서에게 놓으면 맡길 수 있습니다"
-        onDragOver={(e) => (e.preventDefault(), setDrag(true))}
-        onDragLeave={() => setDrag(false)}
-        onDrop={onDrop}
+        onDragOver={(event) => (event.preventDefault(), setIsDraggingOverMap(true))}
+        onDragLeave={() => setIsDraggingOverMap(false)}
+        onDrop={handOffDroppedText}
       >
-        <canvas ref={cv} width={W * SCALE} height={H * SCALE} onClick={onClick} />
-        {drag && <div class="drophint">여기에 놓으면 {jo(lib.librarianName, '이', '가')} 받아요</div>}
+        <canvas ref={mapCanvas} width={LibraryMap.width * MAP_SCALE} height={mapHeight * MAP_SCALE} onClick={openWhatWasClicked} />
+        {isDraggingOverMap && <div class="drophint">여기에 놓으면 {withParticle(library.librarianName, '이', '가')} 받아요</div>}
       </section>
-      {say && <Dialog name={`사서 ${lib.librarianName}`} say={say} onClose={() => setSay(null)} />}
+      {librarianSays && <Dialog name={`사서 ${library.librarianName}`} say={librarianSays} onClose={() => setLibrarianSays(null)} />}
       <section class="panel">
         <h2>오늘 추천</h2>
-        {lib.rec.picks.length > 0 ? (
+        {picks.length > 0 ? (
           <div class="recs">
-            {lib.rec.picks.map((k) => (
-              <RecCard key={k} lib={lib} k={k} h={recH} />
+            {picks.map((key) => (
+              <RecCard key={key} lib={library} k={key} h={recommendationHandlers} />
             ))}
           </div>
-        ) : nNew > 0 ? (
+        ) : itemsInNewBooks > 0 ? (
           <div class="state">
             <b>오늘 고른 건 다 봤어요</b>
-            <p>새로운 도서에 {nNew}권이 더 있어요. {freshPicks(lib, today()).length ? '더 하고 싶으면 하나 더 골라 올게요.' : '오늘은 더 고를 게 없어서 내일 다시 골라 올게요. 새로운 도서에서 직접 골라도 돼요.'}</p>
-            <button class="btn pri" onClick={morePick}>하나 더 골라 줘요</button> <button class="btn" onClick={() => setWin({ k: 'new' })}>새로운 도서 보기</button>
+            <p>
+              새로운 도서에 {itemsInNewBooks}권이 더 있어요.{' '}
+              {recommender.freshCandidates(library).length
+                ? '더 하고 싶으면 하나 더 골라 올게요.'
+                : '오늘은 더 고를 게 없어서 내일 다시 골라 올게요. 새로운 도서에서 직접 골라도 돼요.'}
+            </p>
+            <button class="btn pri" onClick={pickOneMore}>하나 더 골라 줘요</button>{' '}
+            <button class="btn" onClick={() => setOpenWindow({ kind: 'newBooks' })}>새로운 도서 보기</button>
           </div>
         ) : (
           <div class="state">
-            <b>{lib.items.length ? '새로운 도서가 비었어요' : TEXT.emptyLibraryTitle}</b>
-            <p>{lib.items.length ? '맡긴 자료를 모두 해내거나 습득했어요. 새 링크를 맡기면 사서가 다시 골라 올게요.' : TEXT.emptyLibraryBody}</p>
-            <button class="btn pri" onClick={() => setCapture({ tab: 'link', text: '' })}>{TEXT.capture}</button>
+            <b>{library.items.length ? '새로운 도서가 비었어요' : SCREEN_TEXT.emptyLibraryTitle}</b>
+            <p>{library.items.length ? '맡긴 자료를 모두 해내거나 습득했어요. 새 링크를 맡기면 사서가 다시 골라 올게요.' : SCREEN_TEXT.emptyLibraryBody}</p>
+            <button class="btn pri" onClick={openCapture}>{SCREEN_TEXT.handOffButton}</button>
           </div>
         )}
       </section>
-      {capture && <CaptureWindow lib={lib} initial={capture} onSubmit={submit} onClose={() => setCapture(null)} />}
-      {win?.k === 'new' && <NewBooks lib={lib} today={today()} h={recH} onCapture={() => (setWin(null), setCapture({ tab: 'link', text: '' }))} onClose={() => setWin(null)} />}
-      {win?.k === 'book' && <BookWindow key={win.id} lib={lib} id={win.id} h={bookH} onClose={() => setWin(null)} />}
-      {win?.k === 'shelf' && <ShelfWindow key={win.id + (win.tab ?? '')} lib={lib} id={win.id} today={today()} tab0={win.tab} h={shelfH} onClose={() => setWin(null)} />}
-      {win?.k === 'storage' && <StorageWindow lib={lib} onPlace={placeBack} onClose={() => setWin(null)} />}
-      {win?.k === 'release' && <ConfirmRelease title={book(lib, win.id)?.title ?? ''} onYes={() => doRelease(win.id)} onClose={() => setWin(null)} />}
-      {win?.k === 'levelup' && <LevelUp shelfName={win.shelfName} from={win.from} to={win.to} onClose={() => setWin(win.back)} />}
-      {toast && <div class="toast" role="status">{toast}</div>}
+      {captureDraft && <CaptureWindow lib={library} initial={captureDraft} onSubmit={submitCapture} onClose={() => setCaptureDraft(null)} />}
+      {openWindow?.kind === 'newBooks' && <NewBooks lib={library} h={recommendationHandlers} onCapture={() => (closeWindow(), openCapture())} onClose={closeWindow} />}
+      {openWindow?.kind === 'book' && <BookWindow key={openWindow.itemId} lib={library} id={openWindow.itemId} h={bookHandlers} onClose={closeWindow} />}
+      {openWindow?.kind === 'shelf' && (
+        <ShelfWindow key={openWindow.shelfId + (openWindow.tab ?? '')} lib={library} id={openWindow.shelfId} tab0={openWindow.tab} h={shelfHandlers} onClose={closeWindow} />
+      )}
+      {openWindow?.kind === 'storage' && (
+        <StorageWindow lib={library} offerNewShelf={!!openWindow.fromEmptyRoom} onPlace={bringShelfBack} onAddShelf={addNewShelf} onClose={closeWindow} />
+      )}
+      {openWindow?.kind === 'confirmRelease' && (
+        <ConfirmRelease title={LibraryLookup.findItem(library, openWindow.itemId)?.title ?? ''} onYes={() => releaseItem(openWindow.itemId)} onClose={closeWindow} />
+      )}
+      {openWindow?.kind === 'levelUp' && (
+        <LevelUp shelfName={openWindow.shelfName} from={openWindow.fromStage} to={openWindow.toStage} onClose={() => setOpenWindow(openWindow.returnTo)} />
+      )}
+      {openWindow?.kind === 'folder' && <FolderWindow lib={library} h={folderHandlers} onClose={closeWindow} />}
+      {openWindow?.kind === 'confirmImport' && (
+        <ConfirmImport
+          cur={library}
+          next={openWindow.importedLibrary}
+          onExportFirst={exportNow}
+          onYes={() => replaceWithImported(openWindow.importedLibrary)}
+          onClose={() => setOpenWindow({ kind: 'folder' })}
+        />
+      )}
+      {openWindow?.kind === 'account' && <AccountWindow onExportFirst={exportNow} onClose={closeWindow} />}
+      {toast && (
+        <div class="toast" role="status">
+          {toast}
+        </div>
+      )}
     </>
   );
 }

@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'preact/hooks';
-import { TEXT } from '../config';
-import type { Branch, Library } from '../domain/schema';
-import { classifyInput } from '../services/handoff';
+import { SCREEN_TEXT } from '../config';
+import type { Branch, Library } from '../domain/model';
+import { useSonia } from './SoniaContext';
 
 export type CaptureSubmit =
   | { k: 'link'; link: string }
@@ -20,6 +20,7 @@ export function CaptureWindow({
   onSubmit: (s: CaptureSubmit) => void;
   onClose: () => void;
 }) {
+  const { handOff } = useSonia();
   const [tab, setTab] = useState<'link' | 'memo'>(initial?.tab ?? 'link');
   const [link, setLink] = useState(initial?.tab === 'link' ? initial.text : '');
   const [memo, setMemo] = useState(initial?.tab === 'memo' ? initial.text : '');
@@ -43,10 +44,10 @@ export function CaptureWindow({
 
   const submit = () => {
     if (tab === 'link') {
-      const c = classifyInput(link);
-      if (c.k === 'empty') return setErr({ m: '링크를 넣어 주세요.' });
-      if (c.k === 'notLink') return setErr({ m: '링크 모양이 아니에요 (https:// 로 시작하는 주소). 메모로 맡길까요?', alt: true });
-      return onSubmit(c.k === 'bulk' ? { k: 'bulk', text: link } : { k: 'link', link: c.link });
+      const input = handOff.understandLinkBox(link);
+      if (input.kind === 'empty') return setErr({ m: '링크를 넣어 주세요.' });
+      if (input.kind === 'notALink') return setErr({ m: '링크 모양이 아니에요 (https:// 로 시작하는 주소). 메모로 맡길까요?', alt: true });
+      return onSubmit(input.kind === 'manyLines' ? { k: 'bulk', text: link } : { k: 'link', link: input.link });
     }
     if (!memo.trim()) return setErr({ m: '메모를 적어 주세요.' });
     onSubmit({ k: 'memo', text: memo, branch: branch || undefined, shelfId: shelfId === '' ? undefined : shelfId === 'none' ? null : shelfId });
@@ -85,8 +86,8 @@ export function CaptureWindow({
                   갈래
                   <select value={branch} onChange={(e) => setBranch(e.currentTarget.value as '' | Branch)}>
                     <option value="">사서가 정하기</option>
-                    <option value="todo">{TEXT.branch.todo}</option>
-                    <option value="know">{TEXT.branch.know}</option>
+                    <option value="todo">{SCREEN_TEXT.branchNames.todo}</option>
+                    <option value="know">{SCREEN_TEXT.branchNames.know}</option>
                   </select>
                 </label>
                 <label class="field">

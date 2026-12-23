@@ -1,26 +1,36 @@
 # 소냐 도서관 — 베타 앱
 
-PC 크롬용 로컬 우선 정적 웹앱입니다. 계획과 범위는 [`../docs/beta-plan.md`](../docs/beta-plan.md), 화면은 [`../11-dev-handoff-screen-spec.md`](../11-dev-handoff-screen-spec.md)의 화면 ID를 따릅니다.
+PC 크롬용 로컬 우선 정적 웹앱입니다 (선택 로그인 시 서버 동기화). 계획과 범위는 [`../docs/beta-plan.md`](../docs/beta-plan.md), 화면은 [`../11-dev-handoff-screen-spec.md`](../11-dev-handoff-screen-spec.md)의 화면 ID를 따릅니다.
 
 ## 명령
 
 ```bash
 npm install
 npm run dev        # http://localhost:5173
-npm test           # 도메인 규칙 · 저장 · 내보내기 시험 (Vitest)
+npm test           # 도메인 규칙 · 저장 · 내보내기 · 동기화 시험 (Vitest)
 npm run build      # 타입 검사 후 dist/ 에 정적 파일
 ```
 
 ## 구조
 
+코드는 책임이 분명한 클래스로 나누고, 이름은 자연어에 가깝게, "왜"를 한국어 주석으로 남깁니다 (CLAUDE.md 코드 스타일).
+
 | 폴더 | 무엇 | 규칙 |
 |---|---|---|
-| `src/domain/` | 분류 · 오늘 추천 · 도장과 단계 · 마크다운 · 데이터 모양(schemaVersion, migrate) | 브라우저 API를 부르지 않는 순수 함수. 오늘 날짜 · id는 부르는 쪽이 넘김 |
-| `src/ports/` | 저장소 · AI 제공자 · 수집 경로 · 사용 지표 인터페이스 | 화면은 이것만 앎 |
-| `src/services/` | 도메인 규칙과 경계를 엮는 흐름 (맡기기). 자료 고치기 · 위키 규칙은 `src/domain/edit.ts` | 화면은 결과만 받아 사서의 말로 보여 줌 |
-| `src/adapters/` | 지금 구현: IndexedDB, AI 없음(규칙), 끌어 놓기 | 갈아 끼울 때 여기만 바꿈. 고르는 곳은 `src/main.tsx` 한 군데 |
-| `src/ui/` | Preact 화면, 캔버스 지도 | 문구 · 설정값은 `src/config.ts` |
-| `tests/` | Vitest | |
+| `src/domain/` | 규칙 클래스: `ItemClassifier`(분류) · `LibraryEditor`(고치기) · `GrowthKeeper`(도장 · 단계) · `DailyRecommender`(오늘 추천) · `MarkdownExporter` · `BackupService` · `ZipArchive` · `LibraryMerger`(합치기) · `LibraryMigrator`(옛 버전 옮기기), 데이터 모양 `model.ts` | 브라우저 API를 부르지 않는 순수 코드. 오늘 날짜 · 시각 · id는 `Clock` · `IdGenerator`로 받음. 도서관을 바꾸지 않고 새 도서관을 돌려줌 |
+| `src/ports/` | 경계: `LibraryStorage` · `CloudLibraryStore` · `AccountGateway` · `AiHelper` · `UsageMetrics` | 서비스 · 화면은 이것만 앎 |
+| `src/services/` | 흐름: `LibraryKeeper`(지금 도서관을 들고 저장 · 알림) · `HandOffService`(맡기기) · `LibrarySync`(동기화) · `SoniaServices`(조립) | 구현을 고르는 곳은 `SoniaServices.forBrowser()` 한 군데 |
+| `src/adapters/` | 지금 구현: IndexedDB · Supabase(로그인 · 서버 도서관) · AI 없음 · 끌어 놓기 · 진짜 시계 | 갈아 끼울 때 여기만 바꿈 |
+| `src/ui/` | Preact 화면, 캔버스 지도(`LibraryMap`), 계정 창 | `useSonia()`로 서비스를 꺼내 씀. 문구 · 설정값은 `src/config.ts` |
+| `supabase/` | 서버 준비 SQL · 안내 | 로그인을 쓸 때만 ([`supabase/README.md`](supabase/README.md)) |
+| `tests/` | Vitest. `testWorld.ts`의 가짜 시계 · 저장소 · 서버 · 로그인으로 진짜 서비스를 시험 | |
+
+## 로그인 · 동기화 (선택)
+
+브라우저 안 저장이 먼저이고, Google로 로그인한 사람만 서버(Supabase)에 백업 · 동기화합니다. 로그인하지 않으면 서버로 아무것도 보내지 않습니다. 설계는 [`../docs/sync-design.md`](../docs/sync-design.md).
+
+- `.env.local`에 `VITE_SUPABASE_URL` · `VITE_SUPABASE_ANON_KEY`가 없으면 로그인 버튼이 숨고 이 브라우저에서만 동작합니다 (`.env.example` 참고, `.env.local`은 저장소에 올라가지 않음)
+- 서버 준비: [`supabase/README.md`](supabase/README.md)
 
 ## 지금 되는 것 (뼈대, 12/22)
 
@@ -31,8 +41,11 @@ npm run build      # 타입 검사 후 dist/ 에 정적 파일
 - 맡기기 (12/22): 지도 위 사서에게 링크 끌어 놓기, 맡기기 창(링크 · 메모 · 여러 줄이면 이사하기), 입력 검사(빈 칸 · 링크 아님 → 메모로 맡기기), 이미 맡긴 링크, 창고 서가의 자료면 다시 배치할지 묻기, 사서의 분석 대화창(① 서가 ② 갈래 ③ 할 일 개수, AI 꺼짐 표시), 사서가 일하는 동안 "잠시만요", 오늘 추천 카드 보이기
 - 새로운 도서 · 오늘 추천 (12/22): 추천 카드의 ✓ 해냈어요 · 펼쳐 보기 · 다른 거(3번 넘기면 "아직 볼 거예요?") · 나중에(날짜 안내), 하나 더 골라 줘요, 새로운 도서 창(오늘 추천 · 갈래 거르기 · 넘긴 횟수 · 다시 추천 날짜), 자료 펼치기 기본(할 일 체크 · 습득 · 방출 확인 창), 창고 서가면 다시 배치 묻기, 도장 · LEVEL UP 창
 - 자료 펼치기 · 서가 (12/22): 꽂을 곳 바꾸기, 할 일 고치기(해낸 것은 유지, 모두 지우면 막음, 메모 자동 제목도 바뀜), 할 때 고르기, 서가 미정 다시 분류(한 줄 적기), 위키에 기록. 지도에서 서가를 누르면 서가 창(도장 · 단계 · 불 꺼짐, 꽂힌 책, 서가 위키 보기 · 직접 고치기, 이름 바꾸기, 창고에 보관하기), 빈 자리를 누르면 창고(다시 배치하기). LEVEL UP 창을 닫으면 보던 창으로 돌아감
-- 도메인 규칙과 시험: 링크 · 메모 분류, 오늘 추천(다른 거 · 나중에 · 넘긴 횟수), 도장 · 단계 · 불 꺼진 서가, 방출 · 창고, 소냐 폴더 모양 내보내기
+- 소냐 폴더 · 백업 (12/22): 소냐 폴더 창(폴더별 마크다운 파일 보기, 서가 위키 직접 고치기, 자료 파일에서 자료 펼치기), 내보내기(소냐 폴더 모양 .zip, 압축 없는 zip을 직접 만듦 · 한글 이름 UTF-8), 불러오기(.zip · library.json, 되돌릴 수 없음 확인 창 · 먼저 내보내기, 잘못된 파일이면 이유 안내), 백업 알림(자료 3권부터 한 번도 안 했거나 7일 지나면 위쪽 띠)
+- 선택 로그인 · 동기화 (12/22): Google 로그인, 고칠 때마다 잠시 뒤 서버와 맞추기(낙관적 잠금, 그새 다른 기기가 저장하면 다시 받아 합침), 자동 합치기(자료 · 서가는 나중에 고친 쪽, 도장은 모두, 방출은 다른 기기에서도), 처음 로그인 시 합침 알림, 다른 계정의 도서관이면 묻기, 로그아웃(남기기 · 이 브라우저에서 지우기), 계정 지우기, 인터넷이 끊기면 이 브라우저에 두고 다시 시도. 저장 형식 v2(고친 시각 · 방출 기록 · 도장 id)와 v1 → v2 옮기기
+- 코드 정리 (12/22): 도메인 · 서비스 · 화면을 클래스와 자연어 이름, 설명 주석으로 다시 씀
+- 시험 60개: 분류, 오늘 추천, 도장 · 단계 · 불 꺼진 서가, 방출 · 창고, 고치기, 맡기기, 저장 · 옮기기, 내보내기 · 불러오기, 합치기, 동기화(가짜 서버 · 두 기기 · 끊김 · 다른 계정 · 로그아웃 · 계정 지우기)
 
 ## 다음
 
-소냐 폴더 → 내보내기 · 불러오기 → 설정(AI 키) · 지표 동의. v2의 가구 그림 · 걷는 사서도 옮깁니다.
+설정(AI 키 · 이름 바꾸기) · 지표 동의 → 12/28 사용성 테스트 반영 → Cloudflare Pages 배포. v2의 가구 그림 · 걷는 사서도 옮깁니다.

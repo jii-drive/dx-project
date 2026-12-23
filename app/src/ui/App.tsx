@@ -1,52 +1,76 @@
 import { useEffect, useState } from 'preact/hooks';
-import { TEXT } from '../config';
-import { emptyLibrary } from '../domain/library';
-import { refreshDay } from '../domain/recommend';
-import { SchemaError, type Library } from '../domain/schema';
-import type { AIProvider } from '../ports/ai';
-import type { Storage } from '../ports/storage';
-import { isDesktopChrome, newId, today } from './env';
+import { SCREEN_TEXT } from '../config';
+import type { NewLibraryChoices } from '../domain/LibraryFactory';
+import { UnreadableLibraryError } from '../domain/LibraryMigrator';
+import type { Library } from '../domain/model';
+import { BrowserTools } from './BrowserTools';
 import { Home } from './Home';
 import { Onboard } from './Onboard';
+import { useSonia } from './SoniaContext';
 
-type Load = { k: 'loading' } | { k: 'first' } | { k: 'ready'; lib: Library } | { k: 'error'; msg: string };
+type Opening = { stage: 'opening' } | { stage: 'firstVisit' } | { stage: 'ready'; library: Library } | { stage: 'failed'; message: string };
 
-export function App({ storage, ai }: { storage: Storage; ai: AIProvider }) {
-  const [st, setSt] = useState<Load>({ k: 'loading' });
-  const [saveErr, setSaveErr] = useState(false);
+/**
+ * 앱의 맨 바깥: 이 브라우저의 도서관을 열고, 동기화를 시작하고, 처음이면 S09를 보여 줍니다.
+ *
+ * 화면이 그리는 도서관은 언제나 LibraryKeeper가 알려 준 것입니다.
+ * (이 기기에서 고친 것이든, 다른 기기에서 고쳐 서버에서 받아 온 것이든 같은 길로 들어옴)
+ */
+export function App() {
+  const sonia = useSonia();
+  const [opening, setOpening] = useState<Opening>({ stage: 'opening' });
+  const [lastSaveFailed, setLastSaveFailed] = useState(false);
 
   useEffect(() => {
-    storage
-      .load()
-      .then((lib) => setSt(lib ? { k: 'ready', lib: refreshDay(lib, today()).lib } : { k: 'first' }))
-      .catch((e) =>
-        setSt({
-          k: 'error',
-          msg: e instanceof SchemaError ? `저장된 도서관의 형식을 모르겠어요 (schemaVersion: ${String(e.found)}).` : '브라우저 저장 공간을 열지 못했어요.',
-        }),
-      );
-  }, [storage]);
+    const stopListening = sonia.keeper.subscribe((library) => setOpening({ stage: 'ready', library }));
+    void openLibrary();
+    return stopListening;
 
-  /** 저장이 된 뒤에만 화면을 바꿉니다. 실패하면 false (도장 · 꽂기를 보여 주지 않음) */
-  const commit = async (lib: Library): Promise<boolean> => {
-    try {
-      await storage.save(lib);
-      setSaveErr(false);
-      setSt({ k: 'ready', lib });
-      return true;
-    } catch {
-      setSaveErr(true);
-      return false;
+    async function openLibrary() {
+      try {
+        const saved = await sonia.keeper.loadFromThisDevice();
+        if (saved) {
+          // 날이 바뀌었으면 오늘 추천을 새로 고름 (고를 게 바뀌었을 때만 저장)
+          const refreshed = sonia.recommender.refreshForToday(saved).library;
+          if (refreshed !== saved) await sonia.keeper.replace(refreshed);
+          setOpening({ stage: 'ready', library: sonia.keeper.current ?? saved });
+        } else {
+          setOpening({ stage: 'firstVisit' });
+        }
+      } catch (error) {
+        setOpening({
+          stage: 'failed',
+          message:
+            error instanceof UnreadableLibraryError
+              ? `저장된 도서관의 형식을 모르겠어요 (schemaVersion: ${String(error.foundVersion)}). 더 새 버전의 소냐에서 쓴 도서관일 수 있어요.`
+              : '브라우저 저장 공간을 열지 못했어요.',
+        });
+        return;
+      }
+      // 동기화는 화면을 띄운 뒤에 시작 (로그인하지 않았으면 아무것도 보내지 않음)
+      void sonia.sync.start();
     }
+  }, [sonia]);
+
+  /** 화면이 도서관을 바꿀 때 부르는 단 하나의 길. 저장이 된 뒤에만 화면이 바뀌고, 실패하면 false */
+  const saveLibrary = async (library: Library): Promise<boolean> => {
+    const saved = await sonia.keeper.replace(library);
+    setLastSaveFailed(!saved);
+    return saved;
   };
 
-  if (st.k === 'loading') return <div class="wrap"><p class="cap">도서관을 여는 중이에요…</p></div>;
-  if (st.k === 'error')
+  const openNewLibrary = (choices: NewLibraryChoices) => {
+    const library = sonia.factory.createEmptyLibrary(choices);
+    return saveLibrary(sonia.recommender.refreshForToday(library).library);
+  };
+
+  if (opening.stage === 'opening') return <div class="wrap"><p class="cap">도서관을 여는 중이에요…</p></div>;
+  if (opening.stage === 'failed')
     return (
       <div class="wrap">
         <div class="state">
           <b>도서관을 불러오지 못했어요</b>
-          <p>{st.msg} 지금 저장된 내용은 지우지 않았어요.</p>
+          <p>{opening.message} 지금 저장된 내용은 지우지 않았어요.</p>
           <button class="btn pri" onClick={() => location.reload()}>다시 시도</button>
         </div>
       </div>
@@ -54,14 +78,9 @@ export function App({ storage, ai }: { storage: Storage; ai: AIProvider }) {
 
   return (
     <div class="wrap">
-      {!isDesktopChrome() && <div class="notice">{TEXT.notChrome}</div>}
-      {saveErr && <div class="err">저장하지 못했어요. 브라우저 저장 공간이 가득 찼거나 다른 탭에서 쓰는 중일 수 있어요. 아직 아무것도 바뀌지 않았어요.</div>}
-      {st.k === 'first' ? (
-        <Onboard onDone={(o) => commit(refreshDay(emptyLibrary(today(), { ...o, newId }), today()).lib)} />
-      ) : (
-        <Home lib={st.lib} ai={ai} commit={commit} />
-      )}
+      {!BrowserTools.isDesktopChrome() && <div class="notice">{SCREEN_TEXT.notChrome}</div>}
+      {lastSaveFailed && <div class="err">저장하지 못했어요. 브라우저 저장 공간이 가득 찼거나 다른 탭에서 쓰는 중일 수 있어요. 아직 아무것도 바뀌지 않았어요.</div>}
+      {opening.stage === 'firstVisit' ? <Onboard onDone={openNewLibrary} /> : <Home library={opening.library} saveLibrary={saveLibrary} />}
     </div>
   );
 }
-

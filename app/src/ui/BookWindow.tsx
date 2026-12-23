@@ -1,8 +1,9 @@
 import { useState } from 'preact/hooks';
-import { dayLabel } from '../domain/dates';
-import { book } from '../domain/library';
-import type { Library } from '../domain/schema';
-import { branchName, qo, shelfTag } from './text';
+import { DateMath } from '../domain/DateMath';
+import { LibraryLookup } from '../domain/LibraryLookup';
+import { WhenToDo } from '../domain/WhenToDo';
+import type { Library } from '../domain/model';
+import { KoreanText } from './KoreanText';
 import { Win } from './Win';
 
 export interface BookHandlers {
@@ -17,12 +18,10 @@ export interface BookHandlers {
   toWiki: (itemId: string) => void;
 }
 
-/** 사서가 먼저 짐작해 두는 "언제 할까요?" 고르기 (고르지 않아도 됨) */
-const WHEN_CHOICES = ['오늘 저녁', '이번 주말', '평일 아침', '그 근처에 갈 때', '마감 전'];
 
 /** S05 자료 펼치기 */
 export function BookWindow({ lib, id, h, onClose }: { lib: Library; id: string; h: BookHandlers; onClose: () => void }) {
-  const it = book(lib, id);
+  const it = LibraryLookup.findItem(lib, id);
   const [editing, setEditing] = useState<string | null>(null);
   const [editErr, setEditErr] = useState('');
   const [hint, setHint] = useState('');
@@ -41,9 +40,9 @@ export function BookWindow({ lib, id, h, onClose }: { lib: Library; id: string; 
   return (
     <Win title={it.title} onClose={onClose}>
       <div class="meta">
-        <span class={`badge ${it.branch}`}>{branchName(it)}</span>
-        <span>{it.type === 'link' ? '링크' : '메모'} · {dayLabel(it.addedAt)} 맡김</span>
-        {shelved && <span>{it.shelvedAt ? `${dayLabel(it.shelvedAt)} ` : ''}서가에 꽂힘</span>}
+        <span class={`badge ${it.branch}`}>{KoreanText.branchNameOf(it)}</span>
+        <span>{it.type === 'link' ? '링크' : '메모'} · {DateMath.shortLabel(it.addedAt)} 맡김</span>
+        {shelved && <span>{it.shelvedAt ? `${DateMath.shortLabel(it.shelvedAt)} ` : ''}서가에 꽂힘</span>}
         {it.inWiki && <span>위키에 있음</span>}
       </div>
       {it.src && (
@@ -55,7 +54,7 @@ export function BookWindow({ lib, id, h, onClose }: { lib: Library; id: string; 
       <div class="field row2">
         <label for="bk-shelf">꽂을 곳</label>
         {shelved ? (
-          <span class={`tag ${it.shelfId ? '' : 'none'}`}>{shelfTag(lib, it)}</span>
+          <span class={`tag ${it.shelfId ? '' : 'none'}`}>{KoreanText.shelfTagOf(lib, it)}</span>
         ) : (
           <select id="bk-shelf" value={it.shelfId ?? ''} onChange={(e) => h.move(it.id, (e.target as HTMLSelectElement).value || null)}>
             <option value="">서가 미정</option>
@@ -82,7 +81,7 @@ export function BookWindow({ lib, id, h, onClose }: { lib: Library; id: string; 
           <div class="sec">
             할 일 {done}/{it.tasks.length}{' '}
             {!shelved && editing === null && (
-              <button class="btn sm" onClick={() => (setEditing(it.tasks.map((t) => t.t).join('\n')), setEditErr(''))}>할 일 고치기</button>
+              <button class="btn sm" onClick={() => (setEditing(it.tasks.map((t) => t.text).join('\n')), setEditErr(''))}>할 일 고치기</button>
             )}
           </div>
           {editing !== null ? (
@@ -100,11 +99,11 @@ export function BookWindow({ lib, id, h, onClose }: { lib: Library; id: string; 
               {it.tasks.map((t, i) => (
                 <div class={`task ${t.done ? 'done' : ''}`}>
                   <input type="checkbox" id={`tk-${i}`} checked={t.done} disabled={t.done} onChange={() => h.check(it.id, i)} />
-                  <label for={`tk-${i}`} style={{ flex: 1 }}>{t.t}</label>
+                  <label for={`tk-${i}`} style={{ flex: 1 }}>{t.text}</label>
                   {!t.done && (
-                    <select aria-label={`${t.t} 언제 할까요?`} class="when" value={t.when ?? ''} onChange={(e) => h.setWhen(it.id, i, (e.target as HTMLSelectElement).value)}>
+                    <select aria-label={`${t.text} 언제 할까요?`} class="when" value={t.when ?? ''} onChange={(e) => h.setWhen(it.id, i, (e.target as HTMLSelectElement).value)}>
                       <option value="">언제 할까요?</option>
-                      {[...new Set([...(t.when ? [t.when] : []), ...WHEN_CHOICES])].map((w) => <option value={w}>{w}</option>)}
+                      {[...new Set([...(t.when ? [t.when] : []), ...WhenToDo.choices])].map((w) => <option value={w}>{w}</option>)}
                     </select>
                   )}
                 </div>
@@ -144,7 +143,7 @@ export function BookWindow({ lib, id, h, onClose }: { lib: Library; id: string; 
 export function ConfirmRelease({ title, onYes, onClose }: { title: string; onYes: () => void; onClose: () => void }) {
   return (
     <Win title="방출하기" onClose={onClose} tone="err">
-      <p>{qo(title)} 방출할까요? <b>되돌릴 수 없어요.</b> 소냐 폴더에서도 지워져요. 도장과 서가 단계는 그대로예요.</p>
+      <p>{KoreanText.quotedWithObjectParticle(title)} 방출할까요? <b>되돌릴 수 없어요.</b> 소냐 폴더에서도 지워져요. 도장과 서가 단계는 그대로예요.</p>
       <div class="actions">
         <button class="btn" onClick={onClose}>그만두기</button>
         <button class="btn dng" onClick={onYes}>방출하기</button>

@@ -1,0 +1,186 @@
+import { ItemClassifier, type ItemAnalysis } from './ItemClassifier';
+import { WhenToDo } from './WhenToDo';
+import { LibraryLookup } from './LibraryLookup';
+import type { Clock, IdGenerator, Item, Library, Shelf, Task } from './model';
+
+/** 할 일을 모두 지우려 할 때처럼, 사용자에게 이유를 보여 줄 수 있는 막힘 */
+export class EditRefusedError extends Error {}
+
+/**
+ * 도서관을 고치는 일 (자료 넣기 · 지우기 · 옮기기 · 고치기 · 서가 · 위키).
+ *
+ * 모든 메서드는 도서관을 직접 바꾸지 않고 **새 도서관을 돌려줍니다**(불변).
+ * 화면은 돌려받은 도서관을 저장한 뒤에야 바꿉니다 → 저장에 실패하면 화면도 그대로라 헷갈리지 않음.
+ *
+ * 고친 자료 · 서가에는 updatedAt(지금 시각)을 찍습니다. 두 기기에서 따로 고쳤을 때
+ * LibraryMerger가 "더 나중에 고친 쪽"을 고르는 근거입니다. 시각은 Clock에게 묻습니다.
+ * 도장은 여기서 주지 않습니다 (GrowthKeeper가 맡음): 맡기기 · 할 일 만들기 · 위키 기록은 도장이 없다는 성장 규칙.
+ */
+export class LibraryEditor {
+  constructor(
+    private readonly clock: Clock,
+    private readonly ids: IdGenerator,
+  ) {}
+
+  // ── 자료 넣기 · 지우기 ────────────────────────────────────
+
+  /** 사서가 분석한 자료를 새로운 도서에 꽂습니다 */
+  addAnalyzedItem(library: Library, analysis: ItemAnalysis, analyzedByRulesOnly: boolean): { library: Library; item: Item } {
+    const item: Item = {
+      id: this.ids.nextId(),
+      title: analysis.title,
+      type: analysis.type,
+      src: analysis.src,
+      via: analysis.via,
+      branch: analysis.branch,
+      shelfId: analysis.shelfId,
+      where: 'new',
+      tasks: analysis.tasks.map((task) => ({ ...task })),
+      summary: [...analysis.summary],
+      note: '',
+      addedAt: this.clock.today(),
+      inWiki: false,
+      unreadable: analysis.unreadable,
+      ruleOnly: analyzedByRulesOnly,
+      updatedAt: this.clock.now(),
+    };
+    return { library: { ...library, items: [...library.items, item] }, item };
+  }
+
+  /**
+   * 방출: 아직 서가에 들이지 않은 자료를 지웁니다 (되돌릴 수 없음).
+   * 도장 · 서가 단계는 그대로이고, 오늘 추천 · 넘긴 횟수에서도 뺍니다.
+   * 지운 기록을 removedItems에 남겨, 다른 기기에 남은 사본도 동기화 때 지워지게 합니다.
+   */
+  releaseItem(library: Library, itemId: string): Library {
+    const pointsAtThisItem = (key: string) => key === itemId || key.startsWith(itemId + ':');
+    const { [itemId]: _forgottenCount, ...otherSkipCounts } = library.recommendations.skipCounts;
+    const recs = library.recommendations;
+    return {
+      ...library,
+      items: library.items.filter((item) => item.id !== itemId),
+      removedItems: [...library.removedItems.filter((r) => r.id !== itemId), { id: itemId, removedAt: this.clock.now() }],
+      recommendations: {
+        ...recs,
+        picks: recs.picks.filter((key) => !pointsAtThisItem(key)),
+        skippedToday: recs.skippedToday.filter((key) => !pointsAtThisItem(key)),
+        postponed: recs.postponed.filter((p) => !pointsAtThisItem(p.key)),
+        skipCounts: otherSkipCounts,
+        updatedAt: this.clock.now(),
+      },
+    };
+  }
+
+  // ── 자료 고치기 (자료 펼치기 화면) ─────────────────────────
+
+  /** 꽂을 곳 바꾸기. 새로운 도서에 있는 자료만. 사용자가 서가를 고르면 "못 읽음"에서 벗어나 추천 후보가 됨 */
+  moveItemToShelf(library: Library, itemId: string, shelfId: string | null): Library {
+    const item = LibraryLookup.findItem(library, itemId);
+    if (!item || item.where !== 'new') return library;
+    if (shelfId && !LibraryLookup.findShelf(library, shelfId)) return library;
+    return this.replaceItem(library, { ...item, shelfId, ...(shelfId && item.unreadable ? { unreadable: false } : {}) });
+  }
+
+  /**
+   * 할 일 고치기 (한 줄에 하나).
+   * - 글이 그대로인 할 일은 해낸 상태 · 할 때를 지킵니다.
+   * - 빈 줄은 뺍니다. 하나도 안 남으면 EditRefusedError ("필요 없으면 방출해 주세요").
+   * - 메모의 자동 제목("첫 할 일 외 n개")은 따라 바뀌고, 사용자가 고친 제목은 그대로 둡니다.
+   */
+  rewriteTasks(library: Library, itemId: string, taskLines: string[]): Library {
+    const item = LibraryLookup.findItem(library, itemId);
+    if (!item || item.branch !== 'todo') return library;
+    const cleanLines = taskLines.map((line) => line.trim()).filter(Boolean);
+    if (!cleanLines.length) throw new EditRefusedError('할 일이 하나는 있어야 해요. 필요 없으면 방출해 주세요.');
+    const unusedOldTasks = [...item.tasks];
+    const tasks: Task[] = cleanLines.map((text) => {
+      const sameTextIndex = unusedOldTasks.findIndex((old) => old.text === text);
+      return sameTextIndex >= 0 ? unusedOldTasks.splice(sameTextIndex, 1)[0] : { text, done: false };
+    });
+    const titleWasAutomatic = item.type === 'memo' && item.title === ItemClassifier.memoTitleFor(item.tasks);
+    return this.replaceItem(library, { ...item, tasks, title: titleWasAutomatic ? ItemClassifier.memoTitleFor(tasks) : item.title });
+  }
+
+  /** "언제 할까요?" 정하기. 빈 값이면 지움. 고른 때를 날짜(dueOn)로 바꿔 두면 그날부터 오늘 추천 맨 앞에 올라옴 */
+  setWhenToDoTask(library: Library, itemId: string, taskIndex: number, when: string): Library {
+    const item = LibraryLookup.findItem(library, itemId);
+    if (!item?.tasks[taskIndex]) return library;
+    const chosen = when.trim();
+    const dueOn = chosen ? WhenToDo.dueDayFor(chosen, this.clock.today()) : undefined;
+    const tasks = item.tasks.map((task, i) => {
+      if (i !== taskIndex) return task;
+      const { when: _oldWhen, dueOn: _oldDue, ...rest } = task;
+      return { ...rest, ...(chosen ? { when: chosen } : {}), ...(dueOn ? { dueOn } : {}) };
+    });
+    return this.replaceItem(library, { ...item, tasks });
+  }
+
+  /**
+   * 서가 미정 다시 분류: 사용자가 적은 한 줄로 서가를 다시 짐작합니다.
+   * 제목을 못 읽었던 링크면 그 한 줄을 제목으로 씁니다. 그래도 모르면 서가 미정 그대로.
+   */
+  reclassifyWithHint(library: Library, itemId: string, hint: string, classifier: ItemClassifier): { library: Library; shelfId: string | null } {
+    const item = LibraryLookup.findItem(library, itemId);
+    const trimmedHint = hint.trim();
+    if (!item || !trimmedHint) return { library, shelfId: item?.shelfId ?? null };
+    const guessedShelfId = classifier.guessShelfFor(`${trimmedHint} ${item.unreadable ? '' : item.title}`, library.shelves);
+    const updated: Item = {
+      ...item,
+      shelfId: guessedShelfId ?? item.shelfId,
+      ...(item.unreadable ? { title: trimmedHint.slice(0, 40), unreadable: false } : {}),
+      note: item.note || trimmedHint,
+    };
+    return { library: this.replaceItem(library, updated), shelfId: updated.shelfId };
+  }
+
+  // ── 서가 위키 ─────────────────────────────────────────────
+
+  /** 위키에 기록: 서가 위키 끝에 한 절을 더하고 자료에 "위키에 있음" 표시 (도장 없음) */
+  appendToShelfWiki(library: Library, shelfId: string, itemId: string, wikiSection: string): Library {
+    const shelf = LibraryLookup.findShelf(library, shelfId);
+    const item = LibraryLookup.findItem(library, itemId);
+    if (!shelf || !item) return library;
+    const existingWiki = shelf.wiki.trim() ? shelf.wiki.trimEnd() + '\n\n' : `# ${shelf.name}\n\n`;
+    const withItemMarked = this.replaceItem(library, { ...item, inWiki: true });
+    return this.replaceShelf(withItemMarked, { ...shelf, wiki: existingWiki + wikiSection });
+  }
+
+  /** 위키를 사용자가 직접 고침 */
+  replaceShelfWiki(library: Library, shelfId: string, wikiText: string): Library {
+    const shelf = LibraryLookup.findShelf(library, shelfId);
+    return shelf ? this.replaceShelf(library, { ...shelf, wiki: wikiText }) : library;
+  }
+
+  // ── 서가 ──────────────────────────────────────────────────
+
+  renameShelf(library: Library, shelfId: string, newName: string): Library {
+    const shelf = LibraryLookup.findShelf(library, shelfId);
+    const trimmedName = newName.trim();
+    return shelf && trimmedName ? this.replaceShelf(library, { ...shelf, name: trimmedName }) : library;
+  }
+
+  /** 창고에 보관하기 / 다시 배치하기. 도장 · 단계 · 책은 그대로 */
+  setShelfStored(library: Library, shelfId: string, stored: boolean): Library {
+    const shelf = LibraryLookup.findShelf(library, shelfId);
+    return shelf ? this.replaceShelf(library, { ...shelf, stored }) : library;
+  }
+
+  // ── 도서관 설정 ───────────────────────────────────────────
+
+  updateLibrarySettings(library: Library, changes: Partial<Pick<Library, 'libName' | 'librarianName' | 'telemetryConsent'>>): Library {
+    return { ...library, ...changes, settingsUpdatedAt: this.clock.now() };
+  }
+
+  // ── 안에서만 쓰는 도우미 ──────────────────────────────────
+
+  /** 자료 하나를 바꿔 끼우고 "고친 시각"을 찍습니다 */
+  replaceItem(library: Library, updated: Item): Library {
+    const stamped = { ...updated, updatedAt: this.clock.now() };
+    return { ...library, items: library.items.map((item) => (item.id === stamped.id ? stamped : item)) };
+  }
+
+  private replaceShelf(library: Library, updated: Shelf): Library {
+    const stamped = { ...updated, updatedAt: this.clock.now() };
+    return { ...library, shelves: library.shelves.map((shelf) => (shelf.id === stamped.id ? stamped : shelf)) };
+  }
+}
