@@ -13,7 +13,8 @@ import type { Library } from './model';
  *   방이 몇 칸인지 · 빈 방이 있는지 · 서가를 들이는 일을 모두 여기 한곳에 모아 두었습니다.
  *   화면(LibraryMap)은 방 수를 이 클래스에서만 받습니다.
  *
- * 창고에 보관한 서가도 자기 방(빈 자리)을 지닙니다. 다시 배치하면 같은 자리로 돌아와야 하기 때문입니다.
+ * V2 (12/23 기획자 결정): 창고에 보관한 서가는 방을 비웁니다. 그 방은 빈 방(지도 오른쪽의 작은 "+")이 되고,
+ * 다시 배치하려면 빈 방이 하나 있어야 합니다. 도장 · LV은 창고에서도 그대로 지닙니다.
  */
 export class ShelfRooms {
   constructor(
@@ -26,9 +27,19 @@ export class ShelfRooms {
     return this.settings.shelfRoomsOnMap;
   }
 
-  /** 서가가 하나도 들어가지 않은 방이 남았는지 */
+  /** 지도에 나와 있는 서가 (창고에 보관한 서가는 빼고, 만든 순서대로) */
+  shelvesOnMap(library: Library) {
+    return library.shelves.filter((shelf) => !shelf.stored);
+  }
+
+  /** 빈 방 수: 방 수에서 지도에 나와 있는 서가 수를 뺀 만큼 (지도 오른쪽의 작은 "+") */
+  emptyRoomCount(library: Library): number {
+    return Math.max(0, this.roomCount(library) - this.shelvesOnMap(library).length);
+  }
+
+  /** 새 서가를 들이거나 창고의 서가를 다시 배치할 빈 방이 남았는지 */
   hasEmptyRoom(library: Library): boolean {
-    return library.shelves.length < this.roomCount(library);
+    return this.emptyRoomCount(library) > 0;
   }
 
   /** 새로 들일 수 있는 서가 종류. 이미 있는 종류도 고를 수 있게 두되(공부 서가 둘 등), 없는 종류를 앞에 둡니다 */
@@ -39,7 +50,7 @@ export class ShelfRooms {
       .sort((a, b) => Number(a.alreadyHave) - Number(b.alreadyHave));
   }
 
-  /** 빈 방에 새 서가를 들입니다. 빈 방이 없으면 거절 (창고에 보관해도 자리는 남으므로, 그때는 다시 배치를 권함) */
+  /** 빈 방에 새 서가를 들입니다. 빈 방이 없으면 거절 (V2: 창고에 보관한 서가는 방을 비우므로 그 자리에 들일 수 있음) */
   addShelf(library: Library, kind: string): { library: Library; shelfId: string } {
     if (!SHELF_KINDS[kind] || SHELF_KINDS[kind].retired) throw new EditRefusedError('모르는 서가 종류예요');
     if (!this.hasEmptyRoom(library)) throw new EditRefusedError('빈 방이 없어요');

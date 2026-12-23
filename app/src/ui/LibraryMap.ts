@@ -3,16 +3,12 @@ import type { GrowthKeeper } from '../domain/GrowthKeeper';
 import { LibraryLookup } from '../domain/LibraryLookup';
 import type { Library, Shelf } from '../domain/model';
 import type { ShelfRooms } from '../domain/ShelfRooms';
+import { MapLayout, type Layout, type Point, type Rect } from './MapLayout';
+import { SHELF_THEMES, ThemedRoomPainter } from './ShelfThemes';
 
-export interface Rect {
-  x: number;
-  y: number;
-  w: number;
-  h: number;
-}
-export type Point = [number, number];
+export type { Point, Rect } from './MapLayout';
 
-/** 지도에서 누른 곳: 서가 방 · 빈 자리(창고) · 빈 방(새 서가 들이기) · 새로운 도서 방 · 소냐 폴더 방 · 사서 책상 · 오늘 추천 책상 */
+/** 지도에서 누른 곳: 서가 방 · 빈 방("+", 새 서가 들이기 · 다시 배치) · 새로운 도서 방 · 소냐 폴더 방 · 사서 책상 · 오늘 추천 책상 */
 export type MapSpot =
   | { kind: 'shelf'; shelfId: string }
   | { kind: 'storage' }
@@ -23,8 +19,24 @@ export type MapSpot =
   | { kind: 'recommendations' }
   | null;
 
+/**
+ * 지도 위 이름표 (캔버스가 아니라 화면 글자로 그림: 서비스의 글자 체계와 같게, 12/23).
+ * x, y는 지도 칸 좌표(이름표 가운데). tone: 서가 · 서가(불 꺼짐) · 사서 · 오늘 추천 · 왼쪽 칸 방 · 새로운 도서
+ */
+export interface MapLabel {
+  key: string;
+  x: number;
+  y: number;
+  name: string;
+  /** 이름 옆 작은 글자 (예: "LV.1 · 1평") */
+  detail?: string;
+  tone: 'shelf' | 'shelfDark' | 'librarian' | 'recommend' | 'core' | 'newBooks';
+  /** 이름표가 넘지 않을 폭 (지도 칸 단위, 방 폭). 좁은 화면에서 옆 방 이름표와 겹치지 않게 */
+  maxWidth?: number;
+}
+
 /** 사서가 걸어갈 수 있는 곳 */
-export type WalkTarget = { kind: 'desk' } | { kind: 'newBooks' } | { kind: 'folder' } | { kind: 'shelf'; shelfId: string } | { kind: 'room'; index: number };
+export type WalkTarget = { kind: 'desk' } | { kind: 'newBooks' } | { kind: 'folder' } | { kind: 'shelf'; shelfId: string } | { kind: 'emptyRoom' };
 
 /** 그림 한 장 위에 칠하는 도구 (1칸 = 지도 1픽셀) */
 type Fill = (x: number, y: number, w: number, h: number, color: string) => void;
@@ -32,134 +44,86 @@ type Fill = (x: number, y: number, w: number, h: number, color: string) => void;
 const BOOK_COLORS = ['#2d694d', '#e8dcc4', '#3b6e8f', '#d49b35', '#6b8f5e', '#9b2e1b', '#7a5aa0', '#c9822b'];
 
 /**
- * 도서관 지도 (캔버스, 384 × 지도 높이 픽셀을 키워서 그림). 프로토타입 v2의 픽셀 그림을 옮겨 왔습니다.
+ * 도서관 지도 (캔버스). 프로토타입 v2의 픽셀 그림을 옮겨 왔고, V2(12/23)에서 서가 평수에 따라 방이 커지게 바꿨습니다.
+ * 자리 계산은 MapLayout(순수 계산)에 있고, 이 클래스는 그 자리에 방 · 가구 · 이름표를 그립니다.
  *
- * 배치 (방 6칸일 때):
- *   [서가 1] [서가 2] [서가 3]
- *   [서가 4] [  로비: 사서 책상 · 오늘 추천  ] [새로운 도서]
- *   [서가 5] [서가 6] [소냐 폴더]
- * 방이 6칸보다 늘면(C 단계, 사서의 새 서가 제안) 아래로 3칸씩 줄이 늘고 지도도 길어집니다.
- *
- * 서가 방은 단계(도장 수)에 따라 가구가 늘어납니다. 줄어드는 그림은 없습니다 (성장 규칙).
- *   LV.1 작은 책꽂이: 책꽂이 하나와 상자 두 개
- *   LV.2 책장: 책장 줄 · 창문 · 깔개 · 책상과 의자
- *   LV.3 이름표와 조명: 책장이 더 늘고 이름표 · 스탠드 조명 · 화분 · 옆 책장
- *   LV.4 열람 코너: 안락의자와 독서등
- * 불 꺼진 서가는 어둡게 덮고 달 모양만 띄웁니다 (책 · 단계는 그대로).
- *
- * 이 클래스는 "그리기"와 "어디를 눌렀나 · 어디로 걸어가나"만 압니다. 걷는 사서의 상태는 LibrarianWalker에 있습니다.
+ * 서가 방의 가구는 LV에 따라 하나씩 늘고(줄지 않음), 방 크기는 평수(1~4평)에 따라 커집니다.
+ *   LV.1 작은 책꽂이 · 깔개 · 의자 · 상자 → LV.2 창문과 책장 줄 → LV.3 책상과 의자 → LV.4 이름표 · 스탠드 · 화분
+ *   → LV.5 안락의자와 독서등 → LV.6~ 트로피. 넓은 방(3평 이상)에는 아래쪽에 열람 자리가 하나 더 생깁니다.
+ * 불 꺼진 서가는 어둡게 덮고 달 모양만 띄웁니다 (책 · LV은 그대로).
  */
 export class LibraryMap {
-  static readonly width = 384;
-  private static readonly columnX = [8, 136, 256];
-  private static readonly columnW = [120, 112, 120];
-  private static readonly topRowY = 8;
-  private static readonly topRowH = 84;
-  private static readonly middleRowY = 104;
-  private static readonly middleRowH = 120;
-  private static readonly lowerRowH = 84;
-  private static readonly rowGap = 12;
+  static readonly librarianHome: Point = MapLayout.librarianHome;
+  private readonly layoutMaker: MapLayout;
 
-  /** 사서가 서 있는 책상 뒤 자리 */
-  static readonly librarianHome: Point = [190, 132];
-  private static readonly hall: Rect = { x: 120, y: 104, w: 140, h: 120 };
-  private static readonly newBooksRoom: Rect = { x: 272, y: 104, w: 104, h: 120 };
-  private static readonly desk: Point = [190, 150];
-
+  /** width · height: 지도 가로 · 세로 칸 수 (지도 칸의 화면 크기에서 MapLayout.gridFor로 구함) */
   constructor(
     private readonly growth: GrowthKeeper,
     private readonly shelfRooms: ShelfRooms,
-  ) {}
+    width = 840,
+    height: number = MapLayout.minHeight,
+  ) {
+    this.layoutMaker = new MapLayout(width, height);
+  }
 
   // ── 자리 계산 ─────────────────────────────────────────────
 
-  /** 서가 방 자리 (앞에서부터: 위 줄 3칸 → 왼쪽 가운데 1칸 → 아래 줄 2칸 → 그 아래 3칸씩) */
-  roomSlots(library: Library): Rect[] {
-    const count = this.shelfRooms.roomCount(library);
-    const slots: Rect[] = [];
-    for (let index = 0; index < count; index++) {
-      if (index < 3) slots.push({ x: LibraryMap.columnX[index], y: LibraryMap.topRowY, w: LibraryMap.columnW[index], h: LibraryMap.topRowH });
-      else if (index === 3) slots.push({ x: 8, y: LibraryMap.middleRowY, w: 100, h: LibraryMap.middleRowH });
-      else {
-        // 아래 줄: 4·5번은 소냐 폴더 방 옆 두 칸, 6번부터는 그 아래 줄마다 3칸
-        const lowerIndex = index - 4;
-        const row = lowerIndex < 2 ? 0 : 1 + Math.floor((lowerIndex - 2) / 3);
-        const column = lowerIndex < 2 ? lowerIndex : (lowerIndex - 2) % 3;
-        slots.push({ x: LibraryMap.columnX[column], y: this.lowerRowY(row), w: LibraryMap.columnW[column], h: LibraryMap.lowerRowH });
-      }
-    }
-    return slots;
+  /** 지도에 나와 있는 서가 (창고에 보관한 서가는 빠짐) */
+  shelvesOnMap(library: Library): Shelf[] {
+    return this.shelfRooms.shelvesOnMap(library);
   }
 
-  private lowerRowY(row: number): number {
-    return LibraryMap.middleRowY + LibraryMap.middleRowH + LibraryMap.rowGap + row * (LibraryMap.lowerRowH + LibraryMap.rowGap);
+  /** 이 도서관의 배치 (서가마다 평수에 맞는 방 크기) */
+  layout(library: Library): Layout {
+    const requests = this.shelvesOnMap(library).map((shelf) => ({
+      id: shelf.id,
+      weight: this.growth.roomWeightForSize(this.growth.shelfSizeFor(this.growth.stampsOnShelf(library, shelf.id).length)),
+    }));
+    return this.layoutMaker.arrange(requests, this.shelfRooms.emptyRoomCount(library));
   }
 
-  private lowerRowCount(library: Library): number {
-    const extra = Math.max(0, this.shelfRooms.roomCount(library) - 6);
-    return 1 + Math.ceil(extra / 3);
-  }
-
-  /** 소냐 폴더 방: 아래 첫 줄 오른쪽 칸 */
-  private folderRoom(): Rect {
-    return { x: LibraryMap.columnX[2], y: this.lowerRowY(0), w: LibraryMap.columnW[2], h: LibraryMap.lowerRowH };
+  /** 지도 크기: 높이는 늘 같고, 서가가 많아지거나 넓어지면 오른쪽으로 길어짐 */
+  width(library: Library): number {
+    return this.layout(library).width;
   }
 
   height(library: Library): number {
-    return this.lowerRowY(this.lowerRowCount(library) - 1) + LibraryMap.lowerRowH + 8;
-  }
-
-  /** 지도에 자리를 받는 서가 (앞에서부터 방 수만큼) */
-  shelvesOnMap(library: Library): Shelf[] {
-    return library.shelves.slice(0, this.shelfRooms.roomCount(library));
+    return this.layout(library).height;
   }
 
   /** 걸어갈 곳의 방 (반짝임 · 테두리를 그릴 자리) */
   roomOf(library: Library, target: WalkTarget): Rect | null {
-    if (target.kind === 'desk') return LibraryMap.hall;
-    if (target.kind === 'newBooks') return LibraryMap.newBooksRoom;
-    if (target.kind === 'folder') return this.folderRoom();
-    const index = target.kind === 'room' ? target.index : this.shelvesOnMap(library).findIndex((shelf) => shelf.id === target.shelfId);
-    return this.roomSlots(library)[index] ?? null;
+    if (target.kind === 'desk') return MapLayout.lobby;
+    if (target.kind === 'newBooks') return this.layoutMaker.newBooksRoom;
+    if (target.kind === 'folder') return MapLayout.folderRoom;
+    const layout = this.layout(library);
+    if (target.kind === 'emptyRoom') return layout.plusTiles[0] ?? null;
+    return layout.rooms.get(target.shelfId) ?? null;
   }
 
-  /**
-   * 책상에서 target까지 걸어갈 길 (복도를 따라 꺾어 가는 점들).
-   * 로비 왼쪽 문 → 세로 복도(x=114) → 가로 복도 → 방 문 → 방 안, 오른쪽 방은 로비 오른쪽 문(x=266)으로.
-   */
+  /** 책상에서 target까지 걸어갈 길 (복도를 따라 꺾어 가는 점들) */
   routeFromDesk(library: Library, target: WalkTarget): Point[] {
     if (target.kind === 'desk') return [];
-    const leftExit: Point[] = [[160, 132], [160, 170], [114, 170]];
-    const rightExit: Point[] = [[222, 132], [222, 170], [266, 170]];
-    if (target.kind === 'newBooks') return [...rightExit, [280, 170], [318, 186]];
+    if (target.kind === 'newBooks') return this.layoutMaker.routeToNewBooks();
+    if (target.kind === 'folder') return MapLayout.routeToFolder();
     const room = this.roomOf(library, target);
     if (!room) return [];
-    const doorX = Math.round(room.x + room.w / 2);
-    if (room.y === LibraryMap.topRowY) return [...leftExit, [114, 98], [doorX, 98], [doorX, room.y + room.h - 4], [doorX, room.y + 58]];
-    if (room.y === LibraryMap.middleRowY) return [...leftExit, [104, 170], [58, 180]];
-    // 아래 줄: 방 바로 위 복도까지 내려가서 들어감 (오른쪽 칸은 로비 오른쪽 문으로)
-    const corridorY = room.y - 6;
-    const exit = room.x >= LibraryMap.columnX[2] ? rightExit : leftExit;
-    const corridorX = exit[2][0];
-    return [...exit, [corridorX, corridorY], [doorX, corridorY], [doorX, room.y + 50]];
+    if (target.kind === 'emptyRoom') return this.layoutMaker.routeToPlusTile(room);
+    return this.layoutMaker.routeToRoom(room);
   }
 
   /** 지도 좌표(x, y)에 무엇이 있는지 */
   spotAt(library: Library, x: number, y: number): MapSpot {
-    const contains = (r: Rect) => x >= r.x && x < r.x + r.w && y >= r.y && y < r.y + r.h;
-    const slotIndex = this.roomSlots(library).findIndex(contains);
-    if (slotIndex >= 0) {
-      const shelf = this.shelvesOnMap(library)[slotIndex];
-      if (!shelf) return { kind: 'emptyRoom' }; // 아직 서가가 없는 방 → 새 서가 들이기
-      return shelf.stored ? { kind: 'storage' } : { kind: 'shelf', shelfId: shelf.id }; // 창고에 보관한 서가의 빈 자리 → 다시 배치하기
-    }
-    if (contains(LibraryMap.newBooksRoom)) return { kind: 'newBooks' };
-    if (contains(this.folderRoom())) return { kind: 'folder' };
-    const hall = LibraryMap.hall;
-    if (contains(hall)) {
+    const contains = (r: Rect, pad = 0) => x >= r.x - pad && x < r.x + r.w + pad && y >= r.y - pad && y < r.y + r.h + pad;
+    const layout = this.layout(library);
+    for (const [shelfId, room] of layout.rooms) if (contains(room)) return { kind: 'shelf', shelfId };
+    if (layout.plusTiles.some((tile) => contains(tile, 3))) return { kind: 'emptyRoom' };
+    if (contains(this.layoutMaker.newBooksRoom)) return { kind: 'newBooks' };
+    if (contains(MapLayout.folderRoom)) return { kind: 'folder' };
+    const lobby = MapLayout.lobby;
+    if (contains(lobby)) {
       // 로비 왼쪽 아래 책상 = 오늘 추천, 나머지(사서 책상 둘레) = 사서에게 맡기기
-      if (x < hall.x + 50 && y > hall.y + hall.h - 40) return { kind: 'recommendations' };
-      if (x > hall.x + hall.w - 50 && y > hall.y + hall.h - 40) return { kind: 'folder' };
+      if (x < lobby.x + 52 && y > lobby.y + lobby.h - 40) return { kind: 'recommendations' };
       return { kind: 'librarian' };
     }
     return null;
@@ -174,93 +138,134 @@ export class LibraryMap {
       ctx.fillRect(Math.floor(x), Math.floor(y), Math.floor(w), Math.floor(h));
     };
     const pieces = new Furniture(fill, ctx);
-    const mapHeight = this.height(library);
-    fill(0, 0, LibraryMap.width, mapHeight, '#120c08');
-    this.paintCorridors(pieces, library);
-
-    const shelves = this.shelvesOnMap(library);
-    this.roomSlots(library).forEach((room, index) => {
-      const shelf = shelves[index];
-      if (!shelf) return pieces.emptyRoom(room, true);
-      if (shelf.stored) return pieces.emptyRoom(room, false);
-      this.paintShelfRoom(pieces, library, shelf, room);
-    });
+    const layout = this.layout(library);
+    fill(0, 0, layout.width, layout.height, '#120c08');
+    this.paintCorridors(pieces, layout);
+    for (const yard of layout.yards) pieces.yard(yard);
+    for (const shelf of this.shelvesOnMap(library)) this.paintShelfRoom(pieces, library, shelf, layout.rooms.get(shelf.id)!);
     this.paintHall(pieces, library);
     this.paintNewBooksRoom(pieces, library);
     this.paintFolderRoom(pieces);
-    this.paintDoors(pieces, library);
-    this.paintLabels(ctx, library);
+    this.paintDoors(pieces, layout);
+    for (const tile of layout.plusTiles) pieces.plusTile(tile);
   }
 
-  private paintCorridors(p: Furniture, library: Library) {
-    const bottom = this.height(library) - 8;
-    p.floor(4, 94, 376, 8, '#6b4a33', '#5c3f2b');
-    p.floor(110, 102, 8, bottom - 102, '#6b4a33', '#5c3f2b');
-    p.floor(262, 102, 8, bottom - 102, '#6b4a33', '#5c3f2b');
-    for (let row = 0; row < this.lowerRowCount(library); row++) p.floor(4, this.lowerRowY(row) - 10, 376, 8, '#6b4a33', '#5c3f2b');
+  /** 위 · 아래 복도와 그 둘을 잇는 왼쪽 · 오른쪽 세로 복도 (MapLayout의 그림 참고) */
+  private paintCorridors(p: Furniture, layout: Layout) {
+    const left = MapLayout.leftCorridorX - 6;
+    const right = layout.buildingRight + 1;
+    const top = MapLayout.shelfTop;
+    const bottom = this.layoutMaker.shelfBottom;
+    // 왼쪽 세로 복도 (왼쪽 칸과 서가 사이) · 가운데 복도 (두 서가 줄 사이) · 오른쪽 세로 복도 ("+" 앞)
+    p.floor(left, top, 12, bottom - top, '#6b4a33', '#5c3f2b');
+    p.floor(left, this.layoutMaker.middleCorridorY - 5, right + 8 - left, 10, '#6b4a33', '#5c3f2b');
+    p.floor(right, top, 8, bottom - top, '#6b4a33', '#5c3f2b');
   }
 
-  private paintDoors(p: Furniture, library: Library) {
-    // 방과 복도 사이 문턱 (복도 바닥으로 이어 그림)
-    this.roomSlots(library).forEach((room) => {
-      const doorX = Math.round(room.x + room.w / 2) - 6;
-      if (room.y === LibraryMap.topRowY) p.floor(doorX, room.y + room.h, 12, 4, '#6b4a33', '#5c3f2b');
-      else if (room.y === LibraryMap.middleRowY) p.floor(room.x + room.w, 164, 4, 12, '#6b4a33', '#5c3f2b');
-      else p.floor(doorX, room.y - 3, 12, 4, '#6b4a33', '#5c3f2b');
-    });
-    const folder = this.folderRoom();
-    p.floor(folder.x + folder.w / 2 - 6, folder.y - 3, 12, 4, '#6b4a33', '#5c3f2b');
-    p.floor(116, 164, 4, 12, '#6b4a33', '#5c3f2b');
-    p.floor(260, 164, 4, 12, '#6b4a33', '#5c3f2b');
-    p.floor(268, 164, 4, 12, '#6b4a33', '#5c3f2b');
+  private paintDoors(p: Furniture, layout: Layout) {
+    for (const room of layout.rooms.values()) {
+      const door = this.layoutMaker.doorOf(room);
+      p.floor(door.x, door.y, door.w, door.h, '#6b4a33', '#5c3f2b');
+    }
+    // 로비: 위 문(소냐 폴더) · 아래 문(새로운 도서) · 오른쪽 문(복도로)
+    const lobby = MapLayout.lobby;
+    const [hx] = MapLayout.librarianHome;
+    p.floor(hx - 36, lobby.y - MapLayout.gap, 12, MapLayout.gap, '#6b4a33', '#5c3f2b');
+    p.floor(hx - 36, lobby.y + lobby.h, 12, MapLayout.gap, '#6b4a33', '#5c3f2b');
+    p.floor(lobby.x + lobby.w, MapLayout.lobbyDoorY - 6, MapLayout.leftCorridorX - lobby.x - lobby.w, 12, '#6b4a33', '#5c3f2b');
   }
 
   private paintShelfRoom(p: Furniture, library: Library, shelf: Shelf, r: Rect) {
     const kind = SHELF_KINDS[shelf.kind];
-    const stage = this.growth.shelfStageFor(this.growth.stampsOnShelf(library, shelf.id).length);
+    const stamps = this.growth.stampsOnShelf(library, shelf.id).length;
+    const level = this.growth.shelfLevelFor(stamps);
     const lit = this.growth.isShelfLit(library, shelf.id);
     const seed = [...shelf.id].reduce((sum, ch) => sum + ch.charCodeAt(0), 0);
+    const theme = SHELF_THEMES[shelf.kind];
+    if (theme) {
+      // 테마 방 (V2): 벽 · 바닥 · 소품은 테마가, 책장 하나와 불 꺼짐은 모든 방이 같게
+      const painter = new ThemedRoomPainter(p.fill);
+      const shelved = library.items.filter((item) => item.shelfId === shelf.id && item.where === 'shelf').length;
+      painter.paintShell(r, theme);
+      p.bookcase(r.x + 4, r.y + 3, 18, 30, seed, Math.min(1, 0.2 + shelved * 0.08));
+      painter.paintWall(r, theme, level, r.x + 28);
+      painter.paintFloor(r, theme, level);
+      if (!lit) {
+        p.fill(r.x, r.y, r.w, r.h, 'rgba(6,4,12,.66)');
+        p.glyph(r.x + r.w - 16, r.y + 5, ['.##..', '#....', '#....', '#....', '.##..'], '#e8e0f0');
+      }
+      return;
+    }
     p.walls(r, kind?.wallColor ?? '#4a3a2c');
     p.floor(r.x, r.y + 18, r.w, r.h - 18, '#8a5e3e', '#7a5236');
     const left = r.x + 6;
-    const center = r.x + r.w / 2;
-    // 서가에 꽂힌 책 수만큼 책꽂이가 채워져 보이게 (단계가 같아도 책이 늘면 조금씩 달라짐)
+    // 위쪽 열람 자리는 첫 칸(120폭 × 96높이) 기준으로 그려, 방이 넓어져도 같은 모양이 유지되게
+    const center = r.x + Math.min(r.w, 120) / 2;
     const shelvedBooks = library.items.filter((item) => item.shelfId === shelf.id && item.where === 'shelf').length;
-    if (stage >= 1) p.window(r.x + r.w - 22, r.y + 3);
-    if (stage === 0) {
-      // 막 생긴 서가: 작은 책꽂이 · 작은 깔개와 의자 하나 · 풀지 않은 상자 (도장이 모이면 가구가 들어옴)
-      p.bookcase(left, r.y + 6, 26, 8, seed, Math.min(1, 0.3 + shelvedBooks * 0.15));
-      p.rug(center - 16, r.y + 40, 32, 16, kind?.rugColor ?? '#6b4a2e');
-      p.chair(center - 3, r.y + 44);
-      p.fill(center + 8, r.y + 30, 3, 4, '#f1dfd2');
-      p.fill(center + 9, r.y + 28, 1, 2, '#f4c542');
-      p.crate(left + 6, r.y + r.h - 18);
-      p.crate(left + 18, r.y + r.h - 14);
-      if (shelvedBooks > 2) p.bookPile(left + 34, r.y + r.h - 16, Math.min(4, shelvedBooks - 2));
-    } else {
-      const cases = Math.min(stage >= 2 ? 5 : 3, Math.floor((r.w - 30) / 19));
-      for (let i = 0; i < cases; i++) p.bookcase(left + i * 19, r.y + 3, 18, 24, i * 13 + seed, 1);
-      const rugH = stage >= 2 ? 30 : 22;
-      p.rug(center - 22, r.y + 40, 44, Math.min(rugH, r.h - 46), kind?.rugColor ?? '#6b4a2e');
+    // 책장 줄: LV.1은 작은 책꽂이 하나, LV.2부터 벽을 따라 늘어남 (넓은 방일수록 많이)
+    if (level === 1) p.bookcase(left, r.y + 6, 26, 8, seed, Math.min(1, 0.3 + shelvedBooks * 0.15));
+    else {
+      const perRow = Math.floor((r.w - 30) / 19);
+      const cases = Math.min(perRow, level >= 4 ? perRow : 3 + (r.w > 130 ? 2 : 0));
+      for (let i = 0; i < cases; i++) p.bookcase(left + i * 19, r.y + 3, 18, 24, i * 13 + seed, Math.min(1, 0.55 + shelvedBooks * 0.06));
+      p.window(r.x + r.w - 22, r.y + 3);
+    }
+    p.rug(center - 22, r.y + 40, 44, level >= 4 ? 30 : level >= 2 ? 22 : 16, kind?.rugColor ?? '#6b4a2e');
+    if (level >= 3) {
       p.table(center - 12, r.y + 48, 24);
       p.chair(center - 16, r.y + 58);
       p.chair(center + 10, r.y + 58);
-      if (stage >= 2) {
-        p.bookcase(r.x + 3, r.y + 34, 10, Math.min(30, r.h - 40), 99 + seed, 1);
-        p.plant(r.x + r.w - 12, r.y + r.h - 12);
-        p.lamp(r.x + r.w - 14, r.y + 28, lit);
-        if (lit) p.glow(r.x + r.w - 11, r.y + 34, 26);
-        // 이름표: 서가 색 띠
-        p.fill(center - 14, r.y + 1, 28, 6, '#120c08');
-        p.fill(center - 13, r.y + 2, 26, 4, '#f1dfd2');
-        p.fill(center - 9, r.y + 3, 18, 2, kind?.color ?? '#5e330f');
+    } else {
+      p.chair(center - 3, r.y + 44);
+      p.fill(center + 8, r.y + 30, 3, 4, '#f1dfd2');
+      p.fill(center + 9, r.y + 28, 1, 2, '#f4c542');
+    }
+    if (level <= 2) {
+      p.crate(left + 6, r.y + r.h - 18);
+      p.crate(left + 18, r.y + r.h - 14);
+    }
+    if (level >= 4) {
+      p.bookcase(r.x + 3, r.y + 34, 10, 30, 99 + seed, 1);
+      p.plant(r.x + r.w - 12, r.y + r.h - 12);
+      p.lamp(r.x + r.w - 14, r.y + 28, lit);
+      if (lit) p.glow(r.x + r.w - 11, r.y + 34, 26);
+      // 이름표: 서가 색 띠
+      p.fill(center - 14, r.y + 1, 28, 6, '#120c08');
+      p.fill(center - 13, r.y + 2, 26, 4, '#f1dfd2');
+      p.fill(center - 9, r.y + 3, 18, 2, kind?.color ?? '#5e330f');
+    }
+    if (level >= 5) {
+      p.armchair(r.x + 16, r.y + 72, '#9b2e1b');
+      p.lamp(r.x + 32, r.y + 62, lit);
+      if (lit) p.glow(r.x + 34, r.y + 68, 22);
+    }
+    if (level >= 6) p.trophy(r.x + r.w - 30, r.y + 76);
+    // 넓은 방: 오른쪽 · 아래 칸에도 가구 (2평 = 오른쪽 열람 책상, 3평 이상 = 아래쪽 열람실)
+    if (r.w > 240) {
+      const x2 = r.x + Math.max(128, r.w / 2 - 10);
+      p.rug(x2 + 16, r.y + 40, 70, 30, kind?.rugColor ?? '#6b4a2e');
+      p.table(x2 + 24, r.y + 46, 26);
+      p.table(x2 + 54, r.y + 46, 26);
+      for (let i = 0; i < 4; i++) p.chair(x2 + 26 + i * 14, r.y + 58);
+      p.plant(x2 + 96, r.y + 72);
+    }
+    // 방 아래쪽 (지도 높이를 두 줄이 나눠 쓰므로 방은 위 가구 자리보다 키가 큼): LV이 오를수록 열람 자리가 채워짐
+    const y2 = r.y + 92;
+    const lower = r.y + r.h - y2;
+    if (lower > 40) {
+      if (level >= 2) p.rug(r.x + 14, y2 + 4, r.w - 28, Math.min(30, lower - 20), kind?.rugColor ?? '#6b4a2e');
+      const groups = level >= 3 ? Math.max(1, Math.floor((r.w - 40) / 44)) : 0;
+      for (let i = 0; i < groups; i++) {
+        p.table(r.x + 26 + i * 44, y2 + 10, 26);
+        p.chair(r.x + 28 + i * 44, y2 + 22);
+        p.chair(r.x + 42 + i * 44, y2 + 22);
       }
-      if (stage >= 3) {
-        p.armchair(r.x + 16, r.y + r.h - 16, '#9b2e1b');
-        p.lamp(r.x + 32, r.y + r.h - 26, lit);
-        if (lit) p.glow(r.x + 34, r.y + r.h - 20, 22);
+      if (r.h > 200) {
+        // 두 줄을 다 쓰는 큰 방: 아래에 책장 줄을 하나 더
+        for (let i = 0; i < Math.floor((r.w - 12) / 19); i++) p.bookcase(r.x + 6 + i * 19, r.y + r.h - 70, 18, 24, i * 7 + seed + 3, 1);
       }
-      if (stage >= 4) p.trophy(r.x + r.w - 30, r.y + r.h - 16);
+      p.plant(r.x + 6, r.y + r.h - 22);
+      if (level >= 4) p.armchair(r.x + r.w - 26, r.y + r.h - 30, '#2d694d');
     }
     if (!lit) {
       p.fill(r.x, r.y, r.w, r.h, 'rgba(6,4,12,.66)');
@@ -269,36 +274,34 @@ export class LibraryMap {
   }
 
   private paintHall(p: Furniture, library: Library) {
-    const r = LibraryMap.hall;
+    const r = MapLayout.lobby;
     p.walls(r, '#5e4a3a');
     p.floor(r.x, r.y + 18, r.w, r.h - 18, '#c9b8a0', '#b8a68e');
-    for (let yy = r.y + 18; yy < r.y + r.h; yy += 8) for (let xx = r.x + ((yy / 8) % 2 ? 8 : 0); xx < r.x + r.w; xx += 16) p.fill(xx, yy, 8, Math.min(8, r.y + r.h - yy), '#dccbb2');
+    for (let yy = r.y + 18; yy < r.y + r.h; yy += 8) for (let xx = r.x + ((yy / 8) % 2 ? 8 : 0); xx < r.x + r.w; xx += 16) p.fill(xx, yy, Math.min(8, r.x + r.w - xx), Math.min(8, r.y + r.h - yy), '#dccbb2');
     p.bookcase(r.x + 6, r.y + 2, 18, 24, 7, 1);
     p.bookcase(r.x + r.w - 24, r.y + 2, 18, 24, 9, 1);
     // 도서관 LV에 따라 로비가 꾸며짐: LV.2 시계, LV.3 액자, LV.4 샹들리에 불빛
     const libraryLevel = this.growth.libraryLevelFor(library.stamps.length);
-    if (libraryLevel >= 1) p.clock(r.x + 34, r.y + 4);
-    if (libraryLevel >= 2) p.frame(r.x + r.w - 44, r.y + 4);
-    if (libraryLevel >= 3) p.glow(r.x + r.w / 2, r.y + 26, 34);
-    p.rug(r.x + r.w / 2 - 26, r.y + 32, 52, 26, '#7a1606');
-    const [dx, dy] = LibraryMap.desk;
+    if (libraryLevel >= 1) p.clock(r.x + 30, r.y + 4);
+    if (libraryLevel >= 2) p.frame(r.x + r.w - 42, r.y + 4);
+    if (libraryLevel >= 3) p.glow(r.x + r.w / 2, r.y + 24, 34);
+    const [dx, dy] = MapLayout.desk;
+    p.rug(dx - 22, dy + 4, 44, 22, '#7a1606');
     p.fill(dx - 22, dy - 14, 44, 4, '#b07a4f');
     p.fill(dx - 22, dy - 10, 44, 8, '#5e330f');
     p.fill(dx - 16, dy - 17, 6, 3, '#e8dcc4');
     p.fill(dx + 10, dy - 18, 6, 4, '#2d694d');
     p.fill(dx - 2, dy - 18, 3, 5, '#d49b35'); // 도장
     // 왼쪽 아래 책상 = 오늘 추천 (추천한 수만큼 책이 펼쳐져 있음)
-    p.table(r.x + 12, r.y + r.h - 30, 30);
-    library.recommendations.picks.slice(0, 3).forEach((_, i) => p.fill(r.x + 15 + i * 8, r.y + r.h - 34, 6, 4, i % 2 ? '#e8dcc4' : '#f1dfd2'));
-    p.chair(r.x + 14, r.y + r.h - 20);
-    p.chair(r.x + 34, r.y + r.h - 20);
-    p.plant(r.x + 4, r.y + r.h - 12);
+    p.table(r.x + 8, r.y + r.h - 30, 30);
+    library.recommendations.picks.slice(0, 3).forEach((_, i) => p.fill(r.x + 11 + i * 8, r.y + r.h - 34, 6, 4, i % 2 ? '#e8dcc4' : '#f1dfd2'));
+    p.chair(r.x + 10, r.y + r.h - 20);
+    p.chair(r.x + 30, r.y + r.h - 20);
     p.plant(r.x + r.w - 11, r.y + r.h - 12);
-    p.fill(r.x + r.w / 2 - 10, r.y + r.h - 3, 20, 3, '#3a2416');
   }
 
   private paintNewBooksRoom(p: Furniture, library: Library) {
-    const r = LibraryMap.newBooksRoom;
+    const r = this.layoutMaker.newBooksRoom;
     p.walls(r, '#4a4f5a');
     p.floor(r.x, r.y + 18, r.w, r.h - 18, '#8a5e3e', '#7a5236');
     p.fill(r.x + r.w / 2 - 16, r.y + 3, 32, 10, '#120c08');
@@ -325,11 +328,11 @@ export class LibraryMap {
     if (waiting.length > 12) p.bookPile(r.x + 8, r.y + 30, Math.min(5, waiting.length - 12));
     p.crate(r.x + 8, r.y + r.h - 14);
     p.plant(r.x + r.w - 12, r.y + r.h - 14);
-    p.bookcase(r.x + 6, r.y + 22, 10, 24, 41, 1);
+    p.bookcase(r.x + r.w - 16, r.y + 22, 10, 24, 41, 1);
   }
 
   private paintFolderRoom(p: Furniture) {
-    const r = this.folderRoom();
+    const r = MapLayout.folderRoom;
     p.walls(r, '#3f4a55');
     p.floor(r.x, r.y + 18, r.w, r.h - 18, '#7a6a58', '#6a5a4a');
     // 파일 서랍장 · 컴퓨터 책상: 내 마크다운 파일이 사는 방
@@ -341,46 +344,45 @@ export class LibraryMap {
       }
     }
     p.window(r.x + r.w - 22, r.y + 3);
-    p.table(r.x + r.w / 2 - 10, r.y + 44, 32);
-    p.fill(r.x + r.w / 2, r.y + 36, 14, 10, '#3a3040');
-    p.fill(r.x + r.w / 2 + 1, r.y + 37, 12, 7, '#9fc7e8');
-    p.fill(r.x + r.w / 2 + 3, r.y + 39, 6, 1, '#2d694d');
-    p.fill(r.x + r.w / 2 + 3, r.y + 41, 4, 1, '#2d694d');
-    p.chair(r.x + r.w / 2 + 2, r.y + 56);
+    p.table(r.x + r.w / 2 - 16, r.y + 48, 32);
+    p.fill(r.x + r.w / 2 - 6, r.y + 40, 14, 10, '#3a3040');
+    p.fill(r.x + r.w / 2 - 5, r.y + 41, 12, 7, '#9fc7e8');
+    p.fill(r.x + r.w / 2 - 3, r.y + 43, 6, 1, '#2d694d');
+    p.fill(r.x + r.w / 2 - 3, r.y + 45, 4, 1, '#2d694d');
+    p.chair(r.x + r.w / 2 - 4, r.y + 60);
     p.plant(r.x + 6, r.y + r.h - 12);
   }
 
-  private paintLabels(ctx: CanvasRenderingContext2D, library: Library) {
-    const shelves = this.shelvesOnMap(library);
-    this.roomSlots(library).forEach((room, index) => {
-      const shelf = shelves[index];
-      if (!shelf) return this.label(ctx, '+ 빈 방', room.x + room.w / 2, room.y + room.h / 2 + 14, '#c9b8a0', 'rgba(18,12,8,.7)');
-      if (shelf.stored) return this.label(ctx, '빈 자리 · 창고', room.x + room.w / 2, room.y + room.h / 2 + 14, '#c9b8a0', 'rgba(18,12,8,.7)');
-      const stage = this.growth.shelfStageFor(this.growth.stampsOnShelf(library, shelf.id).length);
+  /**
+   * 지도 위 이름표 목록. 화면(Home)이 지도 위에 글자로 얹습니다.
+   * 서가 이름표는 방 아래쪽 가운데: 방이 넓어지면 이름표도 함께 옮겨 가 "커졌다"가 한눈에 보이게.
+   */
+  labels(library: Library): MapLabel[] {
+    const layout = this.layout(library);
+    const labels: MapLabel[] = this.shelvesOnMap(library).map((shelf) => {
+      const room = layout.rooms.get(shelf.id)!;
+      const stamps = this.growth.stampsOnShelf(library, shelf.id).length;
       const lit = this.growth.isShelfLit(library, shelf.id);
-      this.label(ctx, `${shelf.name}${lit ? '' : ' · 불 꺼짐'}  LV.${stage + 1}`, room.x + room.w / 2, room.y + room.h - 9, lit ? '#231a12' : '#c9b8a0', lit ? '#fff8f0' : 'rgba(18,12,8,.8)');
+      return {
+        key: shelf.id,
+        x: room.x + room.w / 2,
+        y: room.y + room.h - 10,
+        name: lit ? shelf.name : `${shelf.name} · 불 꺼짐`,
+        detail: `LV.${this.growth.shelfLevelFor(stamps)} · ${this.growth.shelfSizeFor(stamps) + 1}평`,
+        tone: lit ? 'shelf' : 'shelfDark',
+        maxWidth: room.w - 8,
+      };
     });
-    const hall = LibraryMap.hall;
-    this.label(ctx, `! 사서 ${library.librarianName}`, LibraryMap.desk[0], LibraryMap.desk[1] + 6, '#231a12', '#d49b35');
-    this.label(ctx, `오늘 추천 · ${library.recommendations.picks.length}`, hall.x + 27, hall.y + hall.h - 10, '#fff8f0', '#2d694d');
-    const n = LibraryMap.newBooksRoom;
-    this.label(ctx, `${SCREEN_TEXT.newBooks} (${LibraryLookup.itemsWaitingInNewBooks(library).length})`, n.x + n.w / 2, n.y + n.h - 10, '#231a12', '#d49b35');
-    const f = this.folderRoom();
-    this.label(ctx, SCREEN_TEXT.soniaFolder, f.x + f.w / 2, f.y + f.h - 9, '#231a12', '#fff8f0');
-  }
-
-  private label(ctx: CanvasRenderingContext2D, text: string, x: number, y: number, color: string, background: string) {
-    ctx.font = '8px Galmuri11, sans-serif';
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'middle';
-    const w = Math.round(ctx.measureText(text).width + 8);
-    const left = Math.round(x - w / 2);
-    ctx.fillStyle = '#120c08';
-    ctx.fillRect(left - 1, Math.round(y - 7), w + 2, 14);
-    ctx.fillStyle = background;
-    ctx.fillRect(left, Math.round(y - 6), w, 12);
-    ctx.fillStyle = color;
-    ctx.fillText(text, x, y + 0.5);
+    const lobby = MapLayout.lobby;
+    const n = this.layoutMaker.newBooksRoom;
+    const f = MapLayout.folderRoom;
+    labels.push(
+      { key: 'librarian', x: MapLayout.desk[0], y: MapLayout.desk[1] + 4, name: `사서 ${library.librarianName}`, tone: 'librarian' },
+      { key: 'recommend', x: lobby.x + 24, y: lobby.y + lobby.h - 8, name: '오늘 추천', detail: String(library.recommendations.picks.length), tone: 'recommend' },
+      { key: 'newBooks', x: n.x + n.w / 2, y: n.y + n.h - 10, name: SCREEN_TEXT.newBooks, detail: String(LibraryLookup.itemsWaitingInNewBooks(library).length), tone: 'newBooks' },
+      { key: 'folder', x: f.x + f.w / 2, y: f.y + f.h - 10, name: SCREEN_TEXT.soniaFolder, tone: 'core' },
+    );
+    return labels;
   }
 }
 
@@ -521,24 +523,37 @@ class Furniture {
     F(r.x, r.y + 16, r.w, 2, '#00000044');
     F(r.x, r.y + 18, r.w, 1, '#2a1d16');
   }
-  /** 빈 방(새 서가를 들일 수 있음)은 자물쇠 대신 "+" 표시, 창고에 보관한 자리는 상자만 */
-  emptyRoom(r: Rect, canAddShelf: boolean) {
+  /** 서가가 들어가지 못해 남은 칸: 안뜰 (잔디와 나무). 빈 방처럼 보이지 않게 바깥 공간으로 그림 */
+  yard(r: Rect) {
     const F = this.fill;
-    F(r.x - 3, r.y - 3, r.w + 6, r.h + 6, '#120c08');
-    this.floor(r.x, r.y, r.w, r.h, '#2c241e', '#252019');
-    for (let i = r.x; i < r.x + r.w; i += 6) {
-      F(i, r.y, 3, 1, '#5a4a40');
-      F(i, r.y + r.h - 1, 3, 1, '#5a4a40');
+    F(r.x, r.y, r.w, r.h, '#4f6136');
+    for (let yy = r.y; yy < r.y + r.h; yy += 6) for (let xx = r.x + ((yy / 6) % 2 ? 3 : 0); xx < r.x + r.w; xx += 9) F(xx, yy, 2, 1, '#5f7440');
+    // 돌길과 나무 두 그루
+    F(r.x + r.w / 2 - 6, r.y, 12, r.h, '#8a7a62');
+    for (let yy = r.y + 2; yy < r.y + r.h; yy += 8) F(r.x + r.w / 2 - 5, yy, 10, 1, '#6f6150');
+    for (const tx of [r.x + 18, r.x + r.w - 30]) {
+      F(tx + 4, r.y + r.h / 2 + 2, 4, 10, '#5e3a1e');
+      F(tx, r.y + r.h / 2 - 12, 12, 14, '#2f4a24');
+      F(tx + 2, r.y + r.h / 2 - 14, 8, 4, '#3d5e2e');
     }
-    const cx = r.x + r.w / 2;
-    const cy = r.y + r.h / 2 - 8;
-    if (canAddShelf) {
-      F(cx - 1, cy - 6, 3, 13, '#7a6a60');
-      F(cx - 6, cy - 1, 13, 3, '#7a6a60');
-    } else {
-      this.crate(cx - 12, cy - 2);
-      this.crate(cx + 2, cy + 1);
+  }
+  /** 빈 방: 지도 오른쪽의 작은 "+" (누르면 새 서가 들이기 · 창고의 서가 다시 배치) */
+  plusTile(r: Rect) {
+    const F = this.fill;
+    F(r.x - 1, r.y - 1, r.w + 2, r.h + 2, '#120c08');
+    F(r.x, r.y, r.w, r.h, '#2c241e');
+    for (let i = r.x; i < r.x + r.w; i += 4) {
+      F(i, r.y, 2, 1, '#7a6a60');
+      F(i, r.y + r.h - 1, 2, 1, '#7a6a60');
     }
+    for (let j = r.y; j < r.y + r.h; j += 4) {
+      F(r.x, j, 1, 2, '#7a6a60');
+      F(r.x + r.w - 1, j, 1, 2, '#7a6a60');
+    }
+    const cx = Math.floor(r.x + r.w / 2);
+    const cy = Math.floor(r.y + r.h / 2);
+    F(cx - 1, cy - 6, 3, 13, '#c9b8a0');
+    F(cx - 6, cy - 1, 13, 3, '#c9b8a0');
   }
   glyph(x: number, y: number, rows: string[], color: string) {
     rows.forEach((row, j) => {

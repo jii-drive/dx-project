@@ -20,23 +20,25 @@ import { CaptureWindow, type CaptureSubmit } from './CaptureWindow';
 import { Dialog, type Say } from './Dialog';
 import { ConfirmImport, FolderWindow, type FolderHandlers } from './FolderWindow';
 import { KoreanText } from './KoreanText';
+import type { ShelfLevelUp } from '../domain/GrowthKeeper';
 import { LevelUp } from './LevelUp';
 import { LibrarianWalker, type LibrarianPose } from './LibrarianWalker';
 import { LibraryMap, type WalkTarget } from './LibraryMap';
+import { MapLayout } from './MapLayout';
+import { SoniaPortrait } from './SoniaPortrait';
 import { NewBooks } from './NewBooks';
 import { RecCard, type RecHandlers } from './RecCard';
 import { ShelfWindow, StorageWindow, type ShelfHandlers, type ShelfTab } from './ShelfWindow';
 import { useSonia } from './SoniaContext';
 
 /** 지도 픽셀을 몇 배로 키워 그릴지 (픽셀 그림이 흐려지지 않게 정수배) */
-const MAP_SCALE = 3;
 
 /** 지도 위에 떠 있는 창 하나 (한 번에 하나만) */
 type OpenWindow =
   | { kind: 'newBooks' }
   | { kind: 'book'; itemId: string }
   | { kind: 'confirmRelease'; itemId: string }
-  | { kind: 'levelUp'; shelfName: string; fromStage: number; toStage: number; returnTo: OpenWindow | null }
+  | { kind: 'levelUp'; shelfName: string; change: ShelfLevelUp; returnTo: OpenWindow | null }
   | { kind: 'shelf'; shelfId: string; tab?: ShelfTab }
   | { kind: 'storage'; fromEmptyRoom?: boolean }
   | { kind: 'folder' }
@@ -59,7 +61,36 @@ const { withParticle, quotedWithObjectParticle: quoted, shelfTagOf, shelfTagFrom
 export function Home({ library, saveLibrary }: { library: Library; saveLibrary: (library: Library) => Promise<boolean> }) {
   const sonia = useSonia();
   const { growth, recommender, editor, handOff, backup, exporter, shelfRooms, settings } = sonia;
-  const libraryMap = useMemo(() => new LibraryMap(growth, shelfRooms), [growth, shelfRooms]);
+  // 지도 세로는 화면의 지도 칸 비율을 따릅니다 (지도 칸은 옆 도서관 현황 높이에 맞춰짐, 12/23 기획자 요청)
+  const mapBox = useRef<HTMLDivElement>(null);
+  // 지도 격자: 지도 1칸 = 기기 픽셀 cellPixels개 (정수). 칸 수는 지도 칸 크기에서 정함 (MapLayout.gridFor)
+  const [mapGrid, setMapGrid] = useState(() => MapLayout.gridFor(0, 0, window.devicePixelRatio));
+  useEffect(() => {
+    const box = mapBox.current;
+    if (!box) return;
+    const measure = () => {
+      const next = MapLayout.gridFor(box.clientWidth, box.clientHeight, window.devicePixelRatio);
+      setMapGrid((now) => (now.cellPixels === next.cellPixels && now.width === next.width && now.height === next.height ? now : next));
+    };
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(box);
+    return () => observer.disconnect();
+  }, []);
+  // 지도 칸(stage)은 첫 화면에 스크롤 없이 꼭 차게 (12/23 기획자 요청).
+  // 위 머리띠(hud) 높이는 버튼이 줄바꿈되면 달라지므로 재서 CSS 변수 --hud-h로 넘깁니다 (styles.css .stage)
+  const hudBar = useRef<HTMLElement>(null);
+  useEffect(() => {
+    const hud = hudBar.current;
+    if (!hud) return;
+    const measure = () => document.documentElement.style.setProperty('--hud-h', `${hud.offsetHeight}px`);
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(hud);
+    return () => observer.disconnect();
+  }, []);
+  const libraryMap = useMemo(() => new LibraryMap(growth, shelfRooms, mapGrid.width, mapGrid.height), [growth, shelfRooms, mapGrid]);
+  const mapWidth = libraryMap.width(library);
   const mapHeight = libraryMap.height(library);
   const mapCanvas = useRef<HTMLCanvasElement>(null);
   const syncStatus = useSyncStatus();
@@ -92,13 +123,13 @@ export function Home({ library, saveLibrary }: { library: Library; saveLibrary: 
   const walker = useMemo(() => new LibrarianWalker(LibraryMap.librarianHome), []);
   const mapBackground = useMemo(() => document.createElement('canvas'), []);
   useEffect(() => {
-    mapBackground.width = LibraryMap.width * MAP_SCALE;
-    mapBackground.height = mapHeight * MAP_SCALE;
+    mapBackground.width = mapWidth * mapGrid.cellPixels;
+    mapBackground.height = mapHeight * mapGrid.cellPixels;
     const ctx = mapBackground.getContext('2d')!;
-    ctx.setTransform(MAP_SCALE, 0, 0, MAP_SCALE, 0, 0);
+    ctx.setTransform(mapGrid.cellPixels, 0, 0, mapGrid.cellPixels, 0, 0);
     ctx.imageSmoothingEnabled = false;
     libraryMap.paint(ctx, library);
-  }, [library, libraryMap, mapBackground, mapHeight]);
+  }, [library, libraryMap, mapBackground, mapWidth, mapHeight, mapGrid]);
   useEffect(() => {
     let frame = 0;
     const drawScene = (now: number) => {
@@ -107,7 +138,7 @@ export function Home({ library, saveLibrary }: { library: Library; saveLibrary: 
         const ctx = canvas.getContext('2d')!;
         ctx.setTransform(1, 0, 0, 1, 0, 0);
         ctx.drawImage(mapBackground, 0, 0);
-        ctx.setTransform(MAP_SCALE, 0, 0, MAP_SCALE, 0, 0);
+        ctx.setTransform(mapGrid.cellPixels, 0, 0, mapGrid.cellPixels, 0, 0);
         walker.step();
         walker.paint(ctx, now);
       }
@@ -115,7 +146,7 @@ export function Home({ library, saveLibrary }: { library: Library; saveLibrary: 
     };
     frame = requestAnimationFrame(drawScene);
     return () => cancelAnimationFrame(frame);
-  }, [walker, mapBackground]);
+  }, [walker, mapBackground, mapGrid]);
 
   /** 사서를 지도의 한 곳으로 걷게 함 (도착하면 풀리는 약속) */
   const walkTo = (target: WalkTarget, pose: LibrarianPose = {}, onLibrary: Library = latestLibrary.current) =>
@@ -359,8 +390,7 @@ export function Home({ library, saveLibrary }: { library: Library; saveLibrary: 
       setOpenWindow((current) => ({
         kind: 'levelUp',
         shelfName: shelf.name,
-        fromStage: levelUp[0],
-        toStage: levelUp[1],
+        change: levelUp,
         returnTo: current?.kind === 'levelUp' ? current.returnTo : current,
       }));
   };
@@ -642,7 +672,7 @@ export function Home({ library, saveLibrary }: { library: Library; saveLibrary: 
     const box = mapCanvas.current!.getBoundingClientRect();
     const spot = libraryMap.spotAt(
       library,
-      ((event.clientX - box.left) / box.width) * LibraryMap.width,
+      ((event.clientX - box.left) / box.width) * mapWidth,
       ((event.clientY - box.top) / box.height) * mapHeight,
     );
     if (spot?.kind === 'newBooks') setOpenWindow({ kind: 'newBooks' });
@@ -660,11 +690,12 @@ export function Home({ library, saveLibrary }: { library: Library; saveLibrary: 
 
   return (
     <>
-      <header class="hud">
-        <button class="logo" onClick={() => setOpenWindow({ kind: 'settings' })} title="이름 바꾸기 · 설정">
+      <header class="hud" ref={hudBar}>
+        {/* 설정은 도서관 이름 옆 톱니 하나로 엽니다 (12/23 기획자 요청: 메뉴의 "설정" 버튼은 뺌) */}
+        <button class="logo" onClick={() => setOpenWindow({ kind: 'settings' })} title={`설정 · 이름 바꾸기${sonia.ai.isEnabled ? ' · AI 도움 켜짐' : ''}`} aria-label="설정 열기">
           <i />
           <span>{library.libName}</span>
-          <small>✎</small>
+          <small class="gear" aria-hidden="true">⚙</small>
         </button>
         <div class="chip">
           LV.{libraryLevel + 1} <span class="chip-word">도서관</span>
@@ -682,9 +713,6 @@ export function Home({ library, saveLibrary }: { library: Library; saveLibrary: 
           </button>
           <button class="btn" onClick={() => setOpenWindow({ kind: 'folder' })}>{SCREEN_TEXT.soniaFolder}</button>
           <AccountButton onOpen={() => setOpenWindow({ kind: 'account' })} />
-          <button class="btn" onClick={() => setOpenWindow({ kind: 'settings' })} title={sonia.ai.isEnabled ? 'AI 도움 켜짐' : ''}>
-            설정{sonia.ai.isEnabled ? ' · AI' : ''}
-          </button>
           <button class="btn pri" onClick={openCapture}>{SCREEN_TEXT.handOffButton}</button>
         </nav>
       </header>
@@ -703,13 +731,24 @@ export function Home({ library, saveLibrary }: { library: Library; saveLibrary: 
       <section class="stage" aria-label="내 도서관">
         <div class="mapwrap">
           <div
+            ref={mapBox}
             class={`map ${isDraggingOverMap ? 'drop' : ''}`}
             aria-label="내 도서관 건물 지도. 링크를 끌어 사서에게 놓으면 맡길 수 있습니다"
             onDragOver={(event) => (event.preventDefault(), setIsDraggingOverMap(true))}
             onDragLeave={() => setIsDraggingOverMap(false)}
             onDrop={handOffDroppedText}
           >
-            <canvas ref={mapCanvas} width={LibraryMap.width * MAP_SCALE} height={mapHeight * MAP_SCALE} onClick={openWhatWasClicked} />
+            {/* 캔버스는 격자 크기 그대로(늘이거나 줄이지 않음): 픽셀이 다시 계산되지 않아 고르고 또렷함. 남는 1~3px은 가운데 정렬 */}
+            <div class="mapgrid" style={{ width: `${(mapWidth * mapGrid.cellPixels) / window.devicePixelRatio}px`, height: `${(mapHeight * mapGrid.cellPixels) / window.devicePixelRatio}px` }}>
+            <canvas ref={mapCanvas} width={mapWidth * mapGrid.cellPixels} height={mapHeight * mapGrid.cellPixels} onClick={openWhatWasClicked} />
+            {/* 이름표: 캔버스 글자 대신 화면 글자로 (서비스 글자 체계와 같은 크기 · 글꼴, 12/23) */}
+            {libraryMap.labels(library).map((label) => (
+              <span key={label.key} class={`maplabel ml-${label.tone}`} style={{ left: `${(label.x / mapWidth) * 100}%`, top: `${(label.y / mapHeight) * 100}%`, maxWidth: label.maxWidth ? `${(label.maxWidth / mapWidth) * 100}%` : undefined }}>
+                {label.name}
+                {label.detail && <small>{label.detail}</small>}
+              </span>
+            ))}
+            </div>
             {isDraggingOverMap && <div class="drophint">여기에 놓으면 {withParticle(library.librarianName, '이', '가')} 받아요</div>}
           </div>
           <div class="mapcap">MAP · 1F — 링크를 끌어 사서에게 놓아 보세요. 방을 누르면 서가가 열려요</div>
@@ -723,7 +762,7 @@ export function Home({ library, saveLibrary }: { library: Library; saveLibrary: 
             오늘 추천 <span class="sk">NEW BOOKS: {itemsInNewBooks}</span>
           </h3>
           <div class="intro">
-            <img src="/sonia-portrait.png" alt="" draggable={false} />
+            <SoniaPortrait />
             <p>
               {itemsInNewBooks
                 ? `"${SCREEN_TEXT.newBooks} ${itemsInNewBooks}권 중에서 오늘 해 볼 만한 것을 ${picks.length}개만 골라 왔어요. 할 일은 체크하면 해낸 거고, 지식은 펼쳐서 습득하거나 방출할 수 있어요."`
@@ -763,7 +802,7 @@ export function Home({ library, saveLibrary }: { library: Library; saveLibrary: 
             )
           ) : (
             <p class="aihint">
-              AI 도움(내 OpenAI API 키)을 켜면 오늘 상황을 말하고 사서에게 골라 달라고 할 수 있어요.{' '}
+              <span>AI 도움(내 OpenAI API 키)을 켜면 오늘 상황을 말하고 사서에게 골라 달라고 할 수 있어요.</span>
               <button class="btn sm" onClick={() => setOpenWindow({ kind: 'settings' })}>AI 도움 켜기</button>
             </p>
           )}
@@ -786,7 +825,7 @@ export function Home({ library, saveLibrary }: { library: Library; saveLibrary: 
         <ConfirmRelease title={LibraryLookup.findItem(library, openWindow.itemId)?.title ?? ''} onYes={() => releaseItem(openWindow.itemId)} onClose={closeWindow} />
       )}
       {openWindow?.kind === 'levelUp' && (
-        <LevelUp shelfName={openWindow.shelfName} from={openWindow.fromStage} to={openWindow.toStage} onClose={() => setOpenWindow(openWindow.returnTo)} />
+        <LevelUp shelfName={openWindow.shelfName} change={openWindow.change} onClose={() => setOpenWindow(openWindow.returnTo)} />
       )}
       {openWindow?.kind === 'folder' && <FolderWindow lib={library} h={folderHandlers} onClose={closeWindow} />}
       {openWindow?.kind === 'confirmImport' && (

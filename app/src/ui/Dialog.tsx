@@ -1,4 +1,5 @@
 import { useEffect } from 'preact/hooks';
+import { SoniaPortrait } from './SoniaPortrait';
 
 export interface Choice {
   label: string;
@@ -19,7 +20,7 @@ export function Dialog({ name, say, onClose }: { name: string; say: Say; onClose
   }, [say, onClose]);
   return (
     <section class="dlg" role="status" aria-live="polite">
-      <img src="/sonia-portrait.png" alt="" draggable={false} />
+      <SoniaPortrait />
       <div class="body">
       <span class="nm">{name}</span>
       <p class="tx">{say.text}</p>

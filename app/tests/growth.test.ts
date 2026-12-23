@@ -2,9 +2,14 @@ import { describe, expect, it } from 'vitest';
 import { TestLibrary } from './testWorld';
 
 describe('GrowthKeeper: 도장과 서가 단계', () => {
-  it('단계는 도장 수로 정해진다 (0 · 3 · 6 · 10)', () => {
+  it('서가 LV은 도장 3개마다 끝없이 오르고, 평수는 LV 1 · 5 · 10 · 20에서만 커진다 (V2)', () => {
     const growth = new TestLibrary().services.growth;
-    expect([0, 2, 3, 5, 6, 10, 99].map((n) => growth.shelfStageFor(n))).toEqual([0, 0, 1, 1, 2, 3, 3]);
+    expect([0, 2, 3, 9, 10, 12, 27, 57, 300].map((n) => growth.shelfLevelFor(n))).toEqual([1, 1, 2, 4, 4, 5, 10, 20, 101]);
+    expect([0, 11, 12, 26, 27, 56, 57, 300].map((n) => growth.shelfSizeFor(n))).toEqual([0, 0, 1, 1, 2, 2, 3, 3]);
+    expect(growth.stampsToNextShelfLevel(4)).toBe(2);
+    expect(growth.nextShelfSize(10)).toEqual({ size: 1, atLevel: 5, stampsLeft: 2 });
+    expect(growth.nextShelfSize(57)).toBeNull();
+    expect(growth.roomWeightForSize(3)).toBeGreaterThan(growth.roomWeightForSize(0));
     expect(growth.libraryLevelFor(12)).toBe(2);
   });
 
@@ -20,7 +25,7 @@ describe('GrowthKeeper: 도장과 서가 단계', () => {
     expect(result.newStamps.map((s) => s.kind)).toEqual(['small', 'done']);
     expect(result.wasShelved).toBe(true);
     expect(result.library.items[0].where).toBe('shelf');
-    expect(result.shelfLevelUp).toEqual([0, 1]);
+    expect(result.shelfLevelUp).toEqual({ fromLevel: 1, toLevel: 2, fromSize: 0, toSize: 0 });
     // 같은 할 일을 다시 체크해도 도장이 늘지 않는다
     expect(growth.completeTask(result.library, memo.id, 1).newStamps).toEqual([]);
   });

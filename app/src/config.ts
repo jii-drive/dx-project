@@ -20,8 +20,19 @@ export const SONIA_SETTINGS = {
   maxShelvesAtStart: 3,
   /** 지도의 서가 방 수 (12/23 기획자 결정, 6칸). 다음 단계에서는 사서가 새 서가를 제안할 때 늘어납니다 (ShelfRooms) */
   shelfRoomsOnMap: 6,
-  /** 서가 단계가 오르는 도장 수: 작은 책꽂이 · 책장 · 이름표와 조명 · 열람 코너 */
-  stampsForShelfStage: [0, 3, 6, 10],
+  /**
+   * 서가 LV (V2, 12/23 기획자 결정): 도장 이만큼마다 LV이 하나씩 오르고 끝이 없습니다.
+   * 가구 · 소품은 LV마다 하나씩 늘고, 방 크기(평수)는 아래 shelfLevelsForSize 구간에서만 커집니다.
+   * 옛 단계(도장 0 · 3 · 6 · 10)보다 늦게 오르지 않게 3으로 둡니다 (이미 자란 서가가 작아 보이지 않게).
+   */
+  stampsPerShelfLevel: 3,
+  /** 서가 평수가 커지는 LV: 1평(LV.1~) · 2평(LV.5~) · 3평(LV.10~) · 4평(LV.20~). 임시값, 12/28 테스트로 맞춤 */
+  shelfLevelsForSize: [1, 5, 10, 20],
+  /**
+   * 평수별 방의 무게 (1평부터). 지도는 크기가 늘 같고, 서가들이 이 무게만큼 서가 영역을 나눠 씁니다 (MapLayout).
+   * 4평이 1평의 3배 넓이: 너무 벌리면 낮은 서가가 이름표도 못 담을 만큼 좁아져서.
+   */
+  shelfRoomWeightBySize: [1, 1.6, 2.3, 3],
   /** 도서관 LV이 오르는 전체 도장 수 */
   stampsForLibraryLevel: [0, 5, 10, 15, 25, 40],
   /** 이 날 수만큼 해낸 일 · 맡긴 자료가 없으면 "불 꺼진 서가" */
@@ -47,7 +58,8 @@ export type SoniaSettings = typeof SONIA_SETTINGS;
 export const SCREEN_TEXT = {
   defaultLibraryName: '소냐 도서관',
   defaultLibrarianName: '소냐',
-  shelfStageNames: ['작은 책꽂이', '책장', '이름표와 조명', '열람 코너'],
+  /** 서가 평수 이름 (1평부터). 도서관 비유 이름은 임시라 여기 한곳에서 바꿈 */
+  shelfSizeNames: ['작은 책꽂이', '책장 방', '열람 코너', '큰 서재'],
   branchNames: { todo: '할 일', know: '지식' },
   emptyLibraryTitle: '아직 맡긴 자료가 없어요',
   emptyLibraryBody: '저장만 해 두고 잊은 링크가 있다면 첫 책으로 맡겨 보세요. 오늘 해 볼 만한 걸 골라 드릴게요.',

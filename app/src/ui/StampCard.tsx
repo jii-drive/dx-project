@@ -1,4 +1,3 @@
-import { SCREEN_TEXT } from '../config';
 import { useState } from 'preact/hooks';
 import type { Library, StampKind } from '../domain/model';
 import { useSonia } from './SoniaContext';
@@ -32,14 +31,19 @@ export function StampCard({ lib }: { lib: Library }) {
   const shelf = lib.shelves.find((s) => s.id === chosenShelfId) ?? firstPlaced;
   if (!shelf) return null;
   const stamps = growth.stampsOnShelf(lib, shelf.id);
-  const stage = growth.shelfStageFor(stamps.length);
-  const nextAt = growth.stampsNeededForNextShelfStage(stamps.length);
-  const slotCount = Math.max(10, Math.ceil(stamps.length / 5) * 5);
+  const level = growth.shelfLevelFor(stamps.length);
+  const nextSize = growth.nextShelfSize(stamps.length);
+  // 도장 종이 한 장 = 10칸 (12/23 기획자 결정). 10개를 모으면 새 종이로 넘어가므로 11개째는 새 종이의 첫 칸만 찹니다.
+  // 패널 크기가 도장 수에 따라 늘지 않게 칸 수는 늘 10입니다.
+  const slotsPerCard = 10;
+  const onThisCard = stamps.length === 0 ? 0 : ((stamps.length - 1) % slotsPerCard) + 1;
+  const stampsOnThisCard = stamps.slice(stamps.length - onThisCard);
+  const cardNumber = Math.max(1, Math.ceil(stamps.length / slotsPerCard));
 
   return (
     <section class="panel paper">
       <h3>
-        대출 카드 · 도장판 <span class="sk">STAMPS: {stamps.length}</span>
+        대출 카드 · 도장판{cardNumber > 1 ? ` ${cardNumber}번째 종이` : ''} <span class="sk">STAMPS: {stamps.length}</span>
       </h3>
       <div class="sel" role="group" aria-label="서가 고르기">
         {lib.shelves.map((s) => (
@@ -50,8 +54,8 @@ export function StampCard({ lib }: { lib: Library }) {
         ))}
       </div>
       <div class="board">
-        {Array.from({ length: slotCount }, (_, index) =>
-          index < stamps.length ? <StampMark key={stamps[index].id} kind={stamps[index].kind} /> : <span key={index} class="st">{index + 1}</span>,
+        {Array.from({ length: slotsPerCard }, (_, index) =>
+          index < onThisCard ? <StampMark key={stampsOnThisCard[index].id} kind={stampsOnThisCard[index].kind} /> : <span key={index} class="st">{index + 1}</span>,
         )}
       </div>
       <div class="legend">
@@ -66,11 +70,10 @@ export function StampCard({ lib }: { lib: Library }) {
         <span>
           {!stamps.length
             ? '아직 도장이 없어요. 할 일 하나를 해내거나 지식 하나를 습득하면 첫 도장이 찍혀요'
-            : nextAt !== undefined
-              ? `도장 ${nextAt - stamps.length}개 더 모으면 LV.${stage + 2} ${SCREEN_TEXT.shelfStageNames[stage + 1]}`
-              : '가장 큰 단계예요. 더 커지면 서가 나누기를 제안해요'}
+            : `도장 ${growth.stampsToNextShelfLevel(stamps.length)}개 더 모으면 LV.${level + 1}` +
+              (nextSize ? ` · ${nextSize.stampsLeft}개 더 모으면 ${nextSize.size + 1}평으로 넓어져요` : ' · 가장 넓은 방이에요')}
         </span>
-        <span class="sk">LV.{stage + 1}</span>
+        <span class="sk">LV.{level}</span>
       </div>
     </section>
   );

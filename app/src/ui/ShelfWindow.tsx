@@ -1,5 +1,5 @@
 import { useState } from 'preact/hooks';
-import { SCREEN_TEXT, SHELF_KINDS, SONIA_SETTINGS } from '../config';
+import { SCREEN_TEXT, SHELF_KINDS } from '../config';
 import { DateMath } from '../domain/DateMath';
 import { LibraryLookup } from '../domain/LibraryLookup';
 import type { Library } from '../domain/model';
@@ -26,8 +26,9 @@ export function ShelfWindow({ lib, id, tab0, h, onClose }: { lib: Library; id: s
   if (!s) return null;
   const books = LibraryLookup.itemsOnShelf(lib, id);
   const stamps = growth.stampsOnShelf(lib, id);
-  const st = growth.shelfStageFor(stamps.length);
-  const next = SONIA_SETTINGS.stampsForShelfStage[st + 1];
+  const level = growth.shelfLevelFor(stamps.length);
+  const size = growth.shelfSizeFor(stamps.length);
+  const nextSize = growth.nextShelfSize(stamps.length);
   const lit = growth.isShelfLit(lib, id);
 
   const saveName = async () => {
@@ -39,9 +40,9 @@ export function ShelfWindow({ lib, id, tab0, h, onClose }: { lib: Library; id: s
   };
 
   return (
-    <Win title={`${s.name} — LV.${st + 1} ${SCREEN_TEXT.shelfStageNames[st]}`} onClose={onClose} wide>
+    <Win title={`${s.name} — LV.${level} · ${size + 1}평 ${SCREEN_TEXT.shelfSizeNames[size]}`} onClose={onClose} wide>
       <div class="meta">
-        <span>도장 {stamps.length}개{next !== undefined ? ` · 다음 단계까지 ${next - stamps.length}개` : ''}</span>
+        <span>도장 {stamps.length}개 · 다음 LV까지 {growth.stampsToNextShelfLevel(stamps.length)}개{nextSize ? ` · ${nextSize.size + 1}평까지 ${nextSize.stampsLeft}개` : ''}</span>
         <span>꽂힌 책 {books.length}권</span>
         <span>{lit ? '불 켜짐' : `불 꺼진 서가 · 마지막 활동 ${DateMath.shortLabel(growth.lastActiveDay(lib, id))}`}</span>
       </div>
@@ -104,7 +105,7 @@ export function ShelfWindow({ lib, id, tab0, h, onClose }: { lib: Library; id: s
           </div>
           <div class="actions"><button class="btn pri" disabled={name.trim() === s.name} onClick={saveName}>이름 바꾸기</button></div>
           <div class="sec">창고에 보관하기</div>
-          <p class="cap">덜 볼 서가를 통째로 치워 둬요. 지우지 않고 소냐 폴더의 창고/ 에 두며, 지도에는 빈 자리로 보여요. 도장과 단계는 그대로이고, 언제든 다시 배치할 수 있어요.</p>
+          <p class="cap">덜 볼 서가를 통째로 치워 둬요. 지우지 않고 소냐 폴더의 창고/ 에 두며, 이 방은 빈 방이 되어 다른 서가를 들일 수 있어요. 도장과 단계는 그대로이고, 언제든 다시 배치할 수 있어요.</p>
           <div class="actions"><button class="btn" onClick={() => h.store(id)}>창고에 보관하기</button></div>
         </>
       )}

@@ -5,13 +5,21 @@ import { LibraryLookup } from './LibraryLookup';
 import { MarkdownExporter } from './MarkdownExporter';
 import type { Clock, Day, IdGenerator, Item, Library, Stamp, StampKind } from './model';
 
+/** 서가 LV이 오른 순간 (평수가 함께 커졌으면 toSize > fromSize) */
+export interface ShelfLevelUp {
+  fromLevel: number;
+  toLevel: number;
+  fromSize: number;
+  toSize: number;
+}
+
 /** 할 일을 해내거나 지식을 습득한 결과 */
 export interface GrowthResult {
   library: Library;
   /** 이번에 찍힌 도장 (서가 미정이면 비어 있음) */
   newStamps: Stamp[];
-  /** 서가 단계가 올랐으면 [이전 단계, 새 단계] (0부터) */
-  shelfLevelUp?: [number, number];
+  /** 서가 LV이 올랐으면 이전 · 새 LV과 평수 (평수는 0부터: 0 = 1평) */
+  shelfLevelUp?: ShelfLevelUp;
   /** 자료가 서가에 꽂혔는가 */
   wasShelved: boolean;
   /** 습득하며 사서의 요약을 서가 위키에 넣었는가 (12/23) */
@@ -36,9 +44,34 @@ export class GrowthKeeper {
 
   // ── 읽기 ──────────────────────────────────────────────────
 
-  /** 도장 수 → 서가 단계 (0 = 작은 책꽂이) */
-  shelfStageFor(stampCount: number): number {
-    return this.settings.stampsForShelfStage.reduce((stage, needed, i) => (stampCount >= needed ? i : stage), 0);
+  /** 도장 수 → 서가 LV (1부터, 끝이 없음). 도장 stampsPerShelfLevel개마다 하나씩 오름 */
+  shelfLevelFor(stampCount: number): number {
+    return 1 + Math.floor(stampCount / this.settings.stampsPerShelfLevel);
+  }
+
+  /** 도장 수 → 서가 평수 (0부터: 0 = 1평). LV이 shelfLevelsForSize 구간을 넘을 때만 커짐 */
+  shelfSizeFor(stampCount: number): number {
+    const level = this.shelfLevelFor(stampCount);
+    return this.settings.shelfLevelsForSize.reduce((size, fromLevel, i) => (level >= fromLevel ? i : size), 0);
+  }
+
+  /** 다음 LV까지 남은 도장 수 */
+  stampsToNextShelfLevel(stampCount: number): number {
+    return this.settings.stampsPerShelfLevel - (stampCount % this.settings.stampsPerShelfLevel);
+  }
+
+  /** 다음 평수: 몇 LV에 넓어지고 도장이 몇 개 더 필요한지 (가장 큰 평수면 null) */
+  nextShelfSize(stampCount: number): { size: number; atLevel: number; stampsLeft: number } | null {
+    const size = this.shelfSizeFor(stampCount);
+    const atLevel = this.settings.shelfLevelsForSize[size + 1];
+    if (atLevel === undefined) return null;
+    return { size: size + 1, atLevel, stampsLeft: (atLevel - 1) * this.settings.stampsPerShelfLevel - stampCount };
+  }
+
+  /** 평수 → 지도에서 방의 무게 (다른 서가와 비교해 얼마나 넓게 쓸지) */
+  roomWeightForSize(size: number): number {
+    const weights = this.settings.shelfRoomWeightBySize;
+    return weights[Math.min(size, weights.length - 1)];
   }
 
   /** 전체 도장 수 → 도서관 LV (0부터) */
@@ -49,11 +82,6 @@ export class GrowthKeeper {
   /** 다음 도서관 LV까지 필요한 전체 도장 수 (끝이면 undefined) */
   stampsNeededForNextLibraryLevel(totalStamps: number): number | undefined {
     return this.settings.stampsForLibraryLevel[this.libraryLevelFor(totalStamps) + 1];
-  }
-
-  /** 다음 서가 단계까지 필요한 도장 수 (끝이면 undefined) */
-  stampsNeededForNextShelfStage(stampCount: number): number | undefined {
-    return this.settings.stampsForShelfStage[this.shelfStageFor(stampCount) + 1];
   }
 
   stampsOnShelf(library: Library, shelfId: string): Stamp[] {
@@ -135,14 +163,15 @@ export class GrowthKeeper {
     return { ...stamped, wasShelved: allTasksDone };
   }
 
-  /** 도장을 찍고, 서가 단계가 올랐는지 알려 줍니다 */
+  /** 도장을 찍고, 서가 LV · 평수가 올랐는지 알려 줍니다 */
   private giveStamps(library: Library, item: Item, kinds: StampKind[]): Omit<GrowthResult, 'wasShelved'> {
     if (!item.shelfId || !kinds.length) return { library, newStamps: [] };
     const shelfId = item.shelfId;
-    const stageBefore = this.shelfStageFor(this.stampsOnShelf(library, shelfId).length);
+    const before = this.stampsOnShelf(library, shelfId).length;
     const newStamps: Stamp[] = kinds.map((kind) => ({ id: this.ids.nextId(), shelfId, kind, itemId: item.id, at: this.clock.today() }));
     const updated = { ...library, stamps: [...library.stamps, ...newStamps] };
-    const stageAfter = this.shelfStageFor(this.stampsOnShelf(updated, shelfId).length);
-    return { library: updated, newStamps, shelfLevelUp: stageAfter > stageBefore ? [stageBefore, stageAfter] : undefined };
+    const after = this.stampsOnShelf(updated, shelfId).length;
+    const levelUp: ShelfLevelUp = { fromLevel: this.shelfLevelFor(before), toLevel: this.shelfLevelFor(after), fromSize: this.shelfSizeFor(before), toSize: this.shelfSizeFor(after) };
+    return { library: updated, newStamps, shelfLevelUp: levelUp.toLevel > levelUp.fromLevel ? levelUp : undefined };
   }
 }

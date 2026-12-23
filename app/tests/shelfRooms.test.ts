@@ -18,12 +18,15 @@ describe('ShelfRooms', () => {
     expect(added.library.shelves[2].id).toBe(added.shelfId);
   });
 
-  it('방 6칸이 차면 더 들이지 않는다 (창고에 보관한 서가도 자기 자리를 지님)', () => {
+  it('방 6칸이 차면 더 들이지 않고, 창고에 보관하면 그 방이 빈 방이 된다 (V2)', () => {
     let { rooms, library } = startWith(['study', 'work', 'fit']);
+    expect(rooms.emptyRoomCount(library)).toBe(3);
     for (const kind of ['trip', 'money', 'culture']) library = rooms.addShelf(library, kind).library;
-    library = { ...library, shelves: library.shelves.map((s, i) => (i === 0 ? { ...s, stored: true } : s)) };
     expect(rooms.hasEmptyRoom(library)).toBe(false);
     expect(() => rooms.addShelf(library, 'study')).toThrow('빈 방이 없어요');
+    library = { ...library, shelves: library.shelves.map((s, i) => (i === 0 ? { ...s, stored: true } : s)) };
+    expect(rooms.emptyRoomCount(library)).toBe(1);
+    expect(rooms.shelvesOnMap(library).map((s) => s.kind)).toEqual(['work', 'fit', 'trip', 'money', 'culture']);
   });
 
   it('뺀 종류(요리)는 권하지 않고 들일 수도 없다 (12/23, docs/grip T10)', () => {
