@@ -1,7 +1,8 @@
 import type { SoniaSettings } from '../config';
 import type { ItemAnalysis } from '../domain/ItemClassifier';
-import type { Shelf, Task } from '../domain/model';
-import { AiHelperError, type AiHelper } from '../ports/AiHelper';
+import type { ReadFrom, Shelf, Task } from '../domain/model';
+import { AiHelperError, type AiHelper, type LinkContext } from '../ports/AiHelper';
+import linkReadingSkill from '../ai/link-reading-skill.md?raw';
 import type { AiKeyStore } from '../ports/AiKeyStore';
 
 /** fetch를 바꿔 끼울 수 있게 (시험에서는 가짜 응답) */
@@ -42,23 +43,33 @@ export class OpenAiHelper implements AiHelper {
     await this.askForJson('Reply in JSON only: {"ok":true}', 'ping');
   }
 
-  async analyzeLink(link: string, shelves: Shelf[]): Promise<ItemAnalysis> {
-    const shelfNames = shelves.map((shelf) => shelf.name);
+  /**
+   * 링크 읽기 (12/23): 사서가 할 일은 마크다운 skill(src/ai/link-reading-skill.md)에 있고, 그 문서를 그대로 AI에게 줍니다.
+   * 기획자는 그 문서만 고치면 되고, 이 코드는 재료(주소 · 페이지 · 서가 · 습관)를 건네고 답 모양을 지키게 할 뿐입니다.
+   */
+  async analyzeLink(link: string, shelves: Shelf[], context: LinkContext = {}): Promise<ItemAnalysis> {
+    const page = context.page ?? null;
     const answer = await this.askForJson(
-      [
-        '너는 개인 도서관의 사서야. 사용자가 맡긴 링크 주소만 보고 자료를 분류해. 페이지 내용은 볼 수 없으니 주소에서 읽히는 만큼만 짐작해.',
-        'JSON으로만 답해: {"title": 짧은 한국어 제목, "branch": "todo" 또는 "know", "shelf": 아래 서가 이름 중 하나 또는 null,',
-        ' "tasks": branch가 todo면 해 볼 일 1~3개(짧은 한국어, "~하기"), 아니면 [], "summary": 알 수 있는 내용 0~3줄 (모르면 [])}',
-        'branch: 따라 하거나 해 볼 일이면 todo, 읽고 알아 둘 지식이면 know. 짐작할 수 없으면 shelf는 null.',
-        `서가 이름: ${JSON.stringify(shelfNames)}`,
-      ].join('\n'),
-      link,
+      linkReadingSkill,
+      JSON.stringify({
+        link: link.trim(),
+        page: page && { title: page.title, description: page.description, text: page.text },
+        shelves: shelves.map((shelf) => shelf.name),
+        habits: context.habits ?? [],
+        // 사용자가 갈래를 골랐으면 사서는 묻지 않고 그 갈래로 자세히 정리 (skill 5 · 6절)
+        chosenBranch: context.chosenBranch ?? null,
+      }),
     );
-    const title = OpenAiHelper.text(answer.title);
-    const branch = answer.branch === 'todo' ? 'todo' : answer.branch === 'know' ? 'know' : null;
+    const title = OpenAiHelper.text(answer.title).slice(0, 40) || page?.title.slice(0, 40) || '';
+    const branch = context.chosenBranch ?? (answer.branch === 'todo' ? 'todo' : answer.branch === 'know' ? 'know' : null);
     if (!title || !branch) throw new AiHelperError('bad-answer');
     const shelf = shelves.find((s) => s.name === answer.shelf) ?? null;
-    const tasks: Task[] = branch === 'todo' ? OpenAiHelper.lines(answer.tasks, 3).map((text) => ({ text, done: false })) : [];
+    const deadline = typeof answer.deadline === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(answer.deadline) ? answer.deadline : null;
+    const taskTexts = branch === 'todo' ? OpenAiHelper.lines(answer.tasks, 5) : [];
+    // 마감이 보이면 마지막 할 일(대개 "신청하기")에 "마감 전"을 적어 둠 (WhenToDo: 날짜로 바꾸지 않고 적어 두기만)
+    const tasks: Task[] = taskTexts.map((text, index) => ({ text, done: false, ...(deadline && index === taskTexts.length - 1 ? { when: '마감 전' } : {}) }));
+    const summary = OpenAiHelper.lines(answer.summary, branch === 'know' ? 5 : 2);
+    const readFrom: ReadFrom = (['text', 'description', 'title', 'link-only'] as const).find((r) => r === answer.readFrom) ?? (page ? 'title' : 'link-only');
     const host = link.replace(/^https?:\/\//, '').replace(/^www\./, '').split(/[/?#]/)[0];
     return {
       title,
@@ -67,8 +78,13 @@ export class OpenAiHelper implements AiHelper {
       via: host,
       branch,
       shelfId: shelf?.id ?? null,
-      tasks: branch === 'todo' && !tasks.length ? [{ text: '원본 보며 할 일 정리하기', done: false }] : tasks,
-      summary: OpenAiHelper.lines(answer.summary, 3),
+      tasks: branch === 'todo' && !tasks.length ? [{ text: '원본 열어 할 일 정리하기', done: false }] : tasks,
+      summary: deadline ? [...summary, `마감: ${deadline}`] : summary,
+      linkKind: OpenAiHelper.text(answer.kind) || undefined,
+      // 사용자가 이미 골랐으면 다시 묻지 않음. 아니면 사서가 확신이 낮을 때만 물음 (skill 3절 "확신도")
+      needsBranchChoice: !context.chosenBranch && answer.confidence === 'low',
+      readFrom,
+      why: OpenAiHelper.text(answer.why) || undefined,
     };
   }
 

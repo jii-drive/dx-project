@@ -2,8 +2,10 @@ import type { DailyRecommender } from '../domain/DailyRecommender';
 import type { ItemAnalysis, ItemClassifier, MemoChoices } from '../domain/ItemClassifier';
 import type { LibraryEditor } from '../domain/LibraryEditor';
 import { LibraryLookup } from '../domain/LibraryLookup';
-import type { Item, Library } from '../domain/model';
+import { BranchHabits } from '../domain/BranchHabits';
+import type { Branch, Item, Library } from '../domain/model';
 import { AiHelperError, type AiHelper } from '../ports/AiHelper';
+import { NoPageReader, type PageReader } from '../ports/PageReader';
 
 /** AI 도움이 어땠는지: 꺼져 있음 · 실패해서 규칙으로 함 · (null) AI로 분석함 또는 메모라 필요 없음 */
 export type AiNote = 'off' | 'failed' | null;
@@ -14,6 +16,14 @@ export type HandOffOutcome =
   /** 꽂을 곳 서가가 창고에 있음 → 사용자에게 다시 배치할지 물은 뒤 placeInNewBooks()로 마무리 */
   | { kind: 'shelfIsInStorage'; analysis: ItemAnalysis; storedShelfName: string; aiNote: AiNote; aiError?: AiHelperError }
   | { kind: 'placed'; library: Library; item: Item; aiNote: AiNote; aiError?: AiHelperError };
+
+/** "할 일로 구분해 줘 / 지식으로 정리해 줘"를 고른 결과 */
+export interface BranchChoiceResult {
+  library: Library;
+  item: Item;
+  /** AI로 다시 정리하지 못해 갈래만 바꿨는가 (꺼져 있거나 실패) */
+  aiFailed: boolean;
+}
 
 export interface PastedLinksResult {
   library: Library;
@@ -35,6 +45,9 @@ export class HandOffService {
     private readonly editor: LibraryEditor,
     private readonly recommender: DailyRecommender,
     private readonly aiHelper: AiHelper,
+    /** 링크 페이지 읽기 (12/23). AI 도움이 켜져 있을 때만 읽습니다 (링크 주소가 소냐 중계로 가므로) */
+    private readonly pageReader: PageReader = new NoPageReader(),
+    private readonly habits: BranchHabits = new BranchHabits(2),
   ) {}
 
   /** 링크 칸의 글을 판단: 여러 줄이면 이사하기(여러 링크), 링크가 하나도 없으면 "링크 아님" */
@@ -67,6 +80,7 @@ export class HandOffService {
         alreadyHandedOffCount++;
         continue;
       }
+      // 이사하기는 링크마다 묻지 않습니다: 확신이 낮은 자료는 "확인 필요"만 붙여 두고 나중에 펼쳐 보며 고름
       const { analysis, aiNote } = await this.analyzeLink(updated, link);
       const placed = this.placeInNewBooks(updated, analysis, aiNote, false);
       updated = placed.library;
@@ -90,14 +104,62 @@ export class HandOffService {
     return { kind: 'placed', library: placed.library, item: placed.item, aiNote, aiError };
   }
 
-  /** AI 도움이 켜져 있으면 먼저 묻고, 꺼져 있거나 실패하면 규칙으로 */
+  /**
+   * "할 일로 구분해 줘 / 지식으로 정리해 줘" (12/23, link-reading-skill.md 5 · 6절).
+   * 사서가 확신이 없어 물었거나, 사용자가 펼쳐 보기에서 갈래를 바꾸고 싶을 때 부릅니다.
+   * AI 도움이 켜져 있으면 페이지를 다시 읽고 그 갈래로 자세히 정리(할 일이면 단계, 지식이면 요약)하고,
+   * 꺼져 있거나 실패하면 갈래만 바꿉니다. 고른 갈래는 습관으로 세어 다음에 같은 종류는 묻지 않습니다.
+   * 아직 새로운 도서에 있고 해낸 할 일이 없는 링크만 바꿉니다 (해낸 일은 줄이지 않는 성장 규칙).
+   */
+  async chooseBranch(library: Library, itemId: string, branch: Branch): Promise<BranchChoiceResult | null> {
+    const item = LibraryLookup.findItem(library, itemId);
+    if (!item || item.where !== 'new' || item.tasks.some((task) => task.done)) return null;
+    let rewritten: Item = { ...item, branch, branchCheck: 'user' };
+    let aiFailed = true;
+    if (item.src && this.aiHelper.isEnabled) {
+      try {
+        const page = await this.pageReader.read(item.src);
+        const analysis = await this.aiHelper.analyzeLink(item.src, library.shelves, { page, habits: this.habits.describeFor(library), chosenBranch: branch });
+        rewritten = {
+          ...rewritten,
+          tasks: analysis.tasks.map((task) => ({ ...task })),
+          summary: analysis.summary,
+          readFrom: analysis.readFrom,
+          linkKind: item.linkKind ?? analysis.linkKind,
+          // 사용자가 이미 정한 서가는 그대로, 서가 미정이었으면 사서의 짐작을 씀
+          shelfId: item.shelfId ?? analysis.shelfId,
+        };
+        aiFailed = false;
+      } catch {
+        aiFailed = true;
+      }
+    }
+    if (aiFailed) {
+      // 갈래만 바꿈: 할 일로 바꾸면 할 일 하나를 두고(빈 할 일 자료는 해낼 수 없으니), 지식으로 바꾸면 할 일을 비움
+      rewritten = { ...rewritten, tasks: branch === 'todo' ? (item.tasks.length ? item.tasks : [{ text: '원본 열어 할 일 정리하기', done: false }]) : [] };
+    }
+    const changed = this.editor.replaceItem(library, rewritten);
+    return { library: this.recommender.refreshForToday(changed).library, item: LibraryLookup.findItem(changed, itemId)!, aiFailed };
+  }
+
+  /**
+   * AI 도움이 켜져 있으면 페이지를 읽어 함께 묻고(12/23), 꺼져 있거나 실패하면 규칙으로.
+   * 사용자가 같은 종류를 같은 갈래로 여러 번 골랐으면, 사서가 확신이 없어도 묻지 않고 그 갈래로 정합니다.
+   */
   private async analyzeLink(library: Library, link: string): Promise<{ analysis: ItemAnalysis; aiNote: AiNote; aiError?: AiHelperError }> {
     if (!this.aiHelper.isEnabled) return { analysis: this.classifier.analyzeLink(link, library.shelves), aiNote: 'off' };
+    const page = await this.pageReader.read(link).catch(() => null);
     try {
-      return { analysis: await this.aiHelper.analyzeLink(link, library.shelves), aiNote: null };
+      const habits = this.habits.describeFor(library);
+      let analysis = await this.aiHelper.analyzeLink(link, library.shelves, { page, habits });
+      const settled = this.habits.settledBranchFor(library, analysis.linkKind);
+      if (settled && settled !== analysis.branch) analysis = await this.aiHelper.analyzeLink(link, library.shelves, { page, habits, chosenBranch: settled });
+      if (settled) analysis = { ...analysis, needsBranchChoice: false };
+      return { analysis, aiNote: null };
     } catch (error) {
       const aiError = error instanceof AiHelperError ? error : new AiHelperError('network');
-      return { analysis: this.classifier.analyzeLink(link, library.shelves), aiNote: 'failed', aiError };
+      // AI가 실패해도 중계가 읽어 온 페이지 제목이 있으면 규칙이 그 제목으로 판단 (주소 끝 낱말보다 정확)
+      return { analysis: this.classifier.analyzeLink(link, library.shelves, page?.title), aiNote: 'failed', aiError };
     }
   }
 }

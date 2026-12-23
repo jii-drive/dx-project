@@ -19,6 +19,9 @@ import type { AiHelper } from '../ports/AiHelper';
 import { MemoryAiKeyStore, type AiKeyStore } from '../ports/AiKeyStore';
 import type { CloudLibraryStore } from '../ports/CloudLibraryStore';
 import type { LibraryStorage } from '../ports/LibraryStorage';
+import type { PageReader } from '../ports/PageReader';
+import { RelayPageReader } from '../adapters/RelayPageReader';
+import { BranchHabits } from '../domain/BranchHabits';
 import { HandOffService } from './HandOffService';
 import { LibraryKeeper } from './LibraryKeeper';
 import { LibrarySync, type PageVisibility, type Timers } from './LibrarySync';
@@ -31,6 +34,8 @@ export interface SoniaParts {
   aiHelper: AiHelper;
   /** OpenAI 키를 두는 곳 (이 브라우저에만). 시험에서는 생략 → 메모리 */
   aiKeys?: AiKeyStore;
+  /** 링크 페이지 읽기 (없으면 읽지 않음: 시험) */
+  pageReader?: PageReader;
   cloud: CloudLibraryStore | null;
   account: AccountGateway;
   timers: Timers;
@@ -75,7 +80,7 @@ export class SoniaServices {
     this.merger = new LibraryMerger();
     this.ai = parts.aiHelper;
     this.aiKeys = parts.aiKeys ?? new MemoryAiKeyStore();
-    this.handOff = new HandOffService(this.classifier, this.editor, this.recommender, parts.aiHelper);
+    this.handOff = new HandOffService(this.classifier, this.editor, this.recommender, parts.aiHelper, parts.pageReader, new BranchHabits(this.settings.branchChoicesBeforeNotAsking));
     this.keeper = new LibraryKeeper(parts.storage);
     this.sync = new LibrarySync({
       keeper: this.keeper,
@@ -102,6 +107,8 @@ export class SoniaServices {
       storage: new IndexedDbLibraryStorage(),
       // 키는 이 브라우저에만 (도서관 · 내보내기 · 서버에 넣지 않음). 키가 없으면 OpenAiHelper.isEnabled가 false라 규칙으로 동작
       aiHelper: new OpenAiHelper(aiKeys, SONIA_SETTINGS),
+      // 링크 페이지 읽기: 소냐 사이트의 중계(/api/page/read)가 대신 읽음. AI 도움이 켜져 있을 때만 씀 (HandOffService)
+      pageReader: new RelayPageReader(),
       aiKeys,
       cloud: supabase ? new SupabaseCloudLibraryStore(supabase) : null,
       account: supabase ? new SupabaseAccountGateway(supabase, location.origin + location.pathname) : new UnavailableAccountGateway(),

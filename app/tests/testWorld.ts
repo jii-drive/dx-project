@@ -1,3 +1,4 @@
+import type { PageReader } from '../src/ports/PageReader';
 import { NoAiHelper } from '../src/adapters/NoAiHelper';
 import type { Clock, Day, IdGenerator, Item, Library } from '../src/domain/model';
 import type { Account, AccountGateway } from '../src/ports/AccountGateway';
@@ -143,7 +144,7 @@ export class TestDevice {
   readonly services: SoniaServices;
 
   constructor(
-    options: { day?: Day; idPrefix?: string; aiHelper?: AiHelper; cloud?: FakeCloud | null; account?: AccountGateway; pageVisibility?: PageVisibility } = {},
+    options: { day?: Day; idPrefix?: string; aiHelper?: AiHelper; pageReader?: PageReader; cloud?: FakeCloud | null; account?: AccountGateway; pageVisibility?: PageVisibility } = {},
   ) {
     this.clock = new TestClock(options.day);
     this.services = new SoniaServices({
@@ -151,6 +152,7 @@ export class TestDevice {
       ids: new SequentialIds(options.idPrefix),
       storage: this.storage,
       aiHelper: options.aiHelper ?? new NoAiHelper(),
+      pageReader: options.pageReader,
       cloud: options.cloud ?? null,
       account: options.account ?? new FakeAccount(),
       timers: this.timers,

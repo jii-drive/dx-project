@@ -51,7 +51,8 @@ export class MarkdownExporter {
   /** "위키에 기록"할 때 서가 위키 끝에 붙일 한 절. [[자료 이름]]으로 자료 파일과 엮습니다 */
   wikiSectionFor(item: Item, summaryLines: string[] = []): string {
     const linkName = MarkdownExporter.safeFileName(item.title);
-    const bullets = (summaryLines.length ? summaryLines : item.tasks.map((task) => task.text).concat(item.summary)).slice(0, 3);
+    // 사서의 지식 요약은 3~5줄 (link-reading-skill.md 6절)이라 다섯 줄까지 넣음
+    const bullets = (summaryLines.length ? summaryLines : item.tasks.map((task) => task.text).concat(item.summary)).slice(0, 5);
     return [`## ${item.title}`, ...bullets.map((line) => `- ${line}`), `- [[${linkName}]]`, ''].join('\n');
   }
 

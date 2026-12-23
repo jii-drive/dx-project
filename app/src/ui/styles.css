@@ -48,6 +48,7 @@ body { margin: 0; background: var(--bg); color: var(--lite); font: var(--t-body)
 .recs { display: grid; gap: 8px; }
 .badge.todo { background: var(--todo); }
 .badge.know { background: var(--know); }
+.badge.ask { background: var(--wood, #e8c47a); }
 .win.wide { width: min(760px, 94vw); }
 .win.err .tb { background: var(--dng); color: #fff; }
 .win .bd { max-height: 72vh; overflow: auto; }
@@ -110,7 +111,7 @@ body { margin: 0; background: var(--bg); color: var(--lite); font: var(--t-body)
 .mapwrap { position: relative; padding: 12px; }
 .map { position: relative; display: flex; justify-content: center; }
 /* 방이 6칸이라 지도가 프로토타입(3칸)보다 세로로 깁니다. 오늘 추천이 화면 아래로 밀려나지 않게 높이를 화면의 60%로 묶고 가운데 둡니다 */
-.map canvas { cursor: pointer; width: auto; max-width: 100%; height: auto; max-height: 60vh; background: #120c08; }
+.map canvas { cursor: pointer; width: auto; max-width: 100%; height: auto; max-height: 80vh; background: #120c08; }
 .mapcap { font: var(--t-cap) var(--ui); color: var(--dim); padding: 8px 2px 0; }
 .side { border-left: 3px solid #120c08; background: var(--deep); padding: 12px; }
 .side h2 { font: var(--t-cap) var(--px); color: #f0a35e; margin: 0 0 2px; }

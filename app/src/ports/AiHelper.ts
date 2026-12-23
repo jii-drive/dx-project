@@ -1,5 +1,16 @@
 import type { ItemAnalysis } from '../domain/ItemClassifier';
-import type { Shelf } from '../domain/model';
+import type { Branch, Shelf } from '../domain/model';
+import type { PageInfo } from './PageReader';
+
+/** 링크를 읽을 때 사서에게 함께 주는 것 (12/23, src/ai/link-reading-skill.md 2절) */
+export interface LinkContext {
+  /** 중계가 읽어 온 페이지 (못 읽었으면 null) */
+  page?: PageInfo | null;
+  /** 사용자가 전에 고른 갈래 습관 (예: "맛집·카페·여행지 → 할 일 2번") */
+  habits?: string[];
+  /** 사용자가 "할 일로 구분해 줘 / 지식으로 정리해 줘"를 골랐으면 그 갈래 (사서는 이 갈래로 자세히 정리) */
+  chosenBranch?: Branch;
+}
 
 /**
  * AI 도움 경계. 키가 없으면 규칙(NoAiHelper처럼 isEnabled false), 키가 있으면 OpenAI(OpenAiHelper, 사용자 키로 브라우저에서 직접).
@@ -11,7 +22,7 @@ export interface AiHelper {
   /** 설정 창의 "연결 확인" */
   checkConnection(): Promise<void>;
   /** 링크를 분석. 실패하면 AiHelperError를 던지고, 부르는 쪽은 규칙으로 이어 갑니다 */
-  analyzeLink(link: string, shelves: Shelf[]): Promise<ItemAnalysis>;
+  analyzeLink(link: string, shelves: Shelf[], context?: LinkContext): Promise<ItemAnalysis>;
   /** 위키에 기록할 요약 3줄 */
   summarize(title: string, lines: string[]): Promise<string[]>;
   /** 사서에게 묻기: 후보 가운데 하나와 이유 */

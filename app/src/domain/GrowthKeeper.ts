@@ -2,6 +2,7 @@ import { SONIA_SETTINGS, type SoniaSettings } from '../config';
 import { DateMath } from './DateMath';
 import type { LibraryEditor } from './LibraryEditor';
 import { LibraryLookup } from './LibraryLookup';
+import { MarkdownExporter } from './MarkdownExporter';
 import type { Clock, Day, IdGenerator, Item, Library, Stamp, StampKind } from './model';
 
 /** 할 일을 해내거나 지식을 습득한 결과 */
@@ -13,6 +14,8 @@ export interface GrowthResult {
   shelfLevelUp?: [number, number];
   /** 자료가 서가에 꽂혔는가 */
   wasShelved: boolean;
+  /** 습득하며 사서의 요약을 서가 위키에 넣었는가 (12/23) */
+  wroteToWiki?: boolean;
 }
 
 /**
@@ -28,6 +31,7 @@ export class GrowthKeeper {
     private readonly ids: IdGenerator,
     private readonly editor: LibraryEditor,
     private readonly settings: SoniaSettings = SONIA_SETTINGS,
+    private readonly exporter: MarkdownExporter = new MarkdownExporter(),
   ) {}
 
   // ── 읽기 ──────────────────────────────────────────────────
@@ -92,13 +96,21 @@ export class GrowthKeeper {
     return { ...stamped, wasShelved: goesOnShelf };
   }
 
-  /** 지식을 습득합니다: 서가에 꽂고 습득 도장 (꽂을 서가가 있어야 함) */
+  /**
+   * 지식을 습득합니다: 서가에 꽂고 습득 도장 (꽂을 서가가 있어야 함).
+   * 사서가 정리해 둔 요약이 있으면 이때 서가 위키에도 넣습니다 (12/23 기획자 결정, docs/beta-plan.md 부록 "링크 읽기").
+   * 습득할 때 넣는 까닭: 아직 습득하지 않은(방출할 수도 있는) 자료가 위키에 섞이지 않게, 그리고 서가에 들이는 순간과 위키가 함께 자라게.
+   * 위키에 넣는 일 자체에는 도장을 주지 않습니다 (도장은 습득 도장 하나).
+   */
   absorbKnowledge(library: Library, itemId: string): GrowthResult {
     const item = LibraryLookup.findItem(library, itemId);
     if (!item || item.branch !== 'know' || item.where !== 'new' || !item.shelfId) return { library, newStamps: [], wasShelved: false };
     const updatedItem: Item = { ...item, where: 'shelf', shelvedAt: this.clock.today() };
     const stamped = this.giveStamps(this.editor.replaceItem(library, updatedItem), updatedItem, ['absorb']);
-    return { ...stamped, wasShelved: true };
+    const writesWiki = item.summary.length > 0 && !item.inWiki;
+    if (!writesWiki) return { ...stamped, wasShelved: true, wroteToWiki: false };
+    const withWiki = this.editor.appendToShelfWiki(stamped.library, item.shelfId, item.id, this.exporter.wikiSectionFor(item, item.summary));
+    return { ...stamped, library: withWiki, wasShelved: true, wroteToWiki: true };
   }
 
   /**

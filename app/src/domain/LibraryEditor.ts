@@ -42,6 +42,10 @@ export class LibraryEditor {
       inWiki: false,
       unreadable: analysis.unreadable,
       ruleOnly: analyzedByRulesOnly,
+      // 링크 읽기 (12/23): 확신이 없으면 "확인 필요"(branchCheck 'ask')로 두고 사용자에게 물음
+      ...(analysis.linkKind ? { linkKind: analysis.linkKind } : {}),
+      ...(analysis.needsBranchChoice ? { branchCheck: 'ask' as const } : {}),
+      ...(analysis.readFrom ? { readFrom: analysis.readFrom } : {}),
       updatedAt: this.clock.now(),
     };
     return { library: { ...library, items: [...library.items, item] }, item };

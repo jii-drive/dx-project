@@ -36,6 +36,10 @@ export const SONIA_SETTINGS = {
   cloudCheckIntervalMs: 60000,
   aiModel: 'gpt-4o-mini',
   aiTimeoutMs: 15000,
+  /** 링크 읽기: 같은 종류(예: 맛집)를 사용자가 같은 갈래로 몇 번 고르면 그 뒤로는 묻지 않을지 (12/23, link-reading-skill.md 3절) */
+  branchChoicesBeforeNotAsking: 2,
+  /** 링크 읽기: 중계가 페이지를 읽는 데 기다리는 밀리초 (넘으면 주소만으로 판단) */
+  pageReadTimeoutMs: 6000,
 };
 
 export type SoniaSettings = typeof SONIA_SETTINGS;

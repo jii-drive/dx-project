@@ -23,6 +23,8 @@ export type Timestamp = number;
 /** 자료의 갈래: 할 일(체크해서 해냄) · 지식(습득해서 서가에 들임) */
 export type Branch = 'todo' | 'know';
 export type ItemType = 'link' | 'memo';
+/** 사서가 링크를 어디까지 읽었나: 본문 · 설명 · 제목 · 주소만 */
+export type ReadFrom = 'text' | 'description' | 'title' | 'link-only';
 
 /**
  * 도장 종류
@@ -87,6 +89,15 @@ export interface Item {
   unreadable?: boolean;
   /** AI 없이 규칙으로만 분석했는가 */
   ruleOnly?: boolean;
+  /**
+   * 링크 읽기 (12/23 더함, src/ai/link-reading-skill.md). 모두 고르지 않아도 되는 칸이라 v2 자료도 그대로 맞고, 스키마 버전은 올리지 않습니다.
+   * - linkKind: 사서가 본 링크의 종류 (레시피 · 맛집·카페·여행지 …). 사용자가 고른 갈래를 종류별로 세어 다음엔 묻지 않으려고
+   * - branchCheck: 'ask' = 사서가 할 일인지 지식인지 확신이 없어 사용자에게 물어볼 자료("확인 필요"), 'user' = 사용자가 갈래를 골랐음
+   * - readFrom: 사서가 어디까지 읽고 판단했나 (본문 · 설명 · 제목 · 주소만)
+   */
+  linkKind?: string;
+  branchCheck?: 'ask' | 'user';
+  readFrom?: ReadFrom;
   updatedAt: Timestamp;
 }
 

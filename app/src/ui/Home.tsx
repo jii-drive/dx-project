@@ -21,7 +21,8 @@ import { Dialog, type Say } from './Dialog';
 import { ConfirmImport, FolderWindow, type FolderHandlers } from './FolderWindow';
 import { KoreanText } from './KoreanText';
 import { LevelUp } from './LevelUp';
-import { LibraryMap } from './LibraryMap';
+import { LibrarianWalker, type LibrarianPose } from './LibrarianWalker';
+import { LibraryMap, type WalkTarget } from './LibraryMap';
 import { NewBooks } from './NewBooks';
 import { RecCard, type RecHandlers } from './RecCard';
 import { ShelfWindow, StorageWindow, type ShelfHandlers, type ShelfTab } from './ShelfWindow';
@@ -63,6 +64,10 @@ export function Home({ library, saveLibrary }: { library: Library; saveLibrary: 
   const mapCanvas = useRef<HTMLCanvasElement>(null);
   const syncStatus = useSyncStatus();
 
+  // 사서의 말에 붙은 버튼은 나중에 눌리므로, 누를 때의 최신 도서관을 보려고 (그 사이 저장된 도서관)
+  const latestLibrary = useRef(library);
+  latestLibrary.current = library;
+
   const [librarianSays, setLibrarianSays] = useState<Say | null>({
     text: `어서 오세요, ${withParticle(library.libName, '이에요', '예요')}.\n크롬 주소창의 링크를 끌어서 지도 위 저에게 놓아 주세요.`,
   });
@@ -82,13 +87,66 @@ export function Home({ library, saveLibrary }: { library: Library; saveLibrary: 
   const libraryLevelProgress = stampsForNextLevel ? Math.min(100, ((totalStamps - stampsAtThisLevel) / (stampsForNextLevel - stampsAtThisLevel)) * 100) : 100;
   const itemsInNewBooks = LibraryLookup.itemsWaitingInNewBooks(library).length;
 
-  // 도서관이 바뀔 때마다 지도를 다시 그림
+  // ── 지도 그리기 · 걷는 사서 ──────────────────────────────────
+  // 방 · 가구는 도서관이 바뀔 때만 따로 그려 두고(background), 매 장면에는 그 위에 걷는 사서만 다시 그립니다.
+  const walker = useMemo(() => new LibrarianWalker(LibraryMap.librarianHome), []);
+  const mapBackground = useMemo(() => document.createElement('canvas'), []);
   useEffect(() => {
-    const ctx = mapCanvas.current!.getContext('2d')!;
+    mapBackground.width = LibraryMap.width * MAP_SCALE;
+    mapBackground.height = mapHeight * MAP_SCALE;
+    const ctx = mapBackground.getContext('2d')!;
     ctx.setTransform(MAP_SCALE, 0, 0, MAP_SCALE, 0, 0);
     ctx.imageSmoothingEnabled = false;
     libraryMap.paint(ctx, library);
-  }, [library, libraryMap]);
+  }, [library, libraryMap, mapBackground, mapHeight]);
+  useEffect(() => {
+    let frame = 0;
+    const drawScene = (now: number) => {
+      const canvas = mapCanvas.current;
+      if (canvas) {
+        const ctx = canvas.getContext('2d')!;
+        ctx.setTransform(1, 0, 0, 1, 0, 0);
+        ctx.drawImage(mapBackground, 0, 0);
+        ctx.setTransform(MAP_SCALE, 0, 0, MAP_SCALE, 0, 0);
+        walker.step();
+        walker.paint(ctx, now);
+      }
+      frame = requestAnimationFrame(drawScene);
+    };
+    frame = requestAnimationFrame(drawScene);
+    return () => cancelAnimationFrame(frame);
+  }, [walker, mapBackground]);
+
+  /** 사서를 지도의 한 곳으로 걷게 함 (도착하면 풀리는 약속) */
+  const walkTo = (target: WalkTarget, pose: LibrarianPose = {}, onLibrary: Library = latestLibrary.current) =>
+    walker.walk(libraryMap.routeFromDesk(onLibrary, target), pose);
+  /** 그 방 위로 반짝이. big이면 테두리도 깜빡임 (LEVEL UP · 새 서가) */
+  const sparkleAt = (target: WalkTarget, onLibrary: Library, big = false) => {
+    const room = libraryMap.roomOf(onLibrary, target);
+    if (!room) return;
+    walker.sparkle(room, big ? 100 : 45);
+    if (big) walker.flashRoom(room);
+  };
+  /** 잠시 그 자리에서 일하다가(쓰기 등) 책상으로 돌아옴 */
+  const pause = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+  const comeBackToDeskSoon = () => setTimeout(() => walker.isWalking || void walker.walkHome(), 1800);
+
+  // 링크를 끌고 지도 위에 있을 때: 사서 둘레가 깜빡임
+  useEffect(() => {
+    walker.highlighted = isDraggingOverMap;
+  }, [walker, isDraggingOverMap]);
+
+  // 한동안 한가하면 사서가 불 켜진 서가 하나를 둘러보고 돌아옴 (살아 있는 도서관 느낌, 도장과는 상관없음)
+  useEffect(() => {
+    const timer = setInterval(() => {
+      if (!walker.isHome || performance.now() - walker.lastBusyAt < 15000) return;
+      const lit = libraryMap.shelvesOnMap(latestLibrary.current).filter((shelf) => !shelf.stored && growth.isShelfLit(latestLibrary.current, shelf.id));
+      if (!lit.length) return;
+      const shelf = lit[Math.floor(Math.random() * lit.length)];
+      void walkTo({ kind: 'shelf', shelfId: shelf.id }).then(() => setTimeout(() => walker.isWalking || void walker.walkHome(), 2500));
+    }, 5000);
+    return () => clearInterval(timer);
+  }, [walker, libraryMap, growth]);
 
   // 알림은 잠시 보였다가 사라짐
   useEffect(() => {
@@ -129,8 +187,62 @@ export function Home({ library, saveLibrary }: { library: Library; saveLibrary: 
     return summaryWasSkipped ? '\n(AI 도움이 꺼져 있어 요약은 비워 뒀어요)' : '';
   };
 
+  /**
+   * "할 일로 구분해 줘 / 지식으로 정리해 줘" (12/23, 링크 읽기).
+   * 사서가 페이지를 다시 읽고 고른 갈래로 정리한 뒤, 무엇을 했는지 말해 줍니다.
+   */
+  const chooseBranchAndTell = async (itemId: string, branch: 'todo' | 'know') => {
+    setOpenWindow(null);
+    setLibrarianSays({ text: branch === 'todo' ? '페이지를 읽고 할 일로 나누는 중이에요…' : '페이지를 읽고 정리하는 중이에요…' });
+    void walkTo({ kind: 'newBooks' }, { thinking: true });
+    const result = await handOff.chooseBranch(latestLibrary.current, itemId, branch);
+    if (!result) {
+      walker.setPose({});
+      comeBackToDeskSoon();
+      return setLibrarianSays({ text: '이미 해낸 할 일이 있거나 서가에 꽂힌 자료라 갈래를 바꾸지 않았어요.' });
+    }
+    if (!(await saveLibrary(result.library))) return walker.setPose({});
+    // 새로운 도서 방에서 정리해 적는 모습을 잠깐 보여 줌
+    walker.setPose({ writing: true });
+    await pause(900);
+    walker.setPose({});
+    sparkleAt({ kind: 'newBooks' }, result.library);
+    comeBackToDeskSoon();
+    const { item } = result;
+    const aiNote = result.aiFailed ? (sonia.ai.isEnabled ? '\n(AI 도움에 연결하지 못해 갈래만 바꿨어요)' : '\n(AI 도움이 꺼져 있어 갈래만 바꿨어요)') : '';
+    const readNote = item.readFrom === 'description' || item.readFrom === 'title' ? '\n(페이지 설명만 보고 정리했어요)' : item.readFrom === 'link-only' ? '\n(페이지를 열지 못해 주소만 봤어요)' : '';
+    const body =
+      branch === 'todo'
+        ? `${quoted(item.title)} 할 일 ${item.tasks.length}개로 나눴어요.\n${item.tasks.map((task, index) => `${index + 1}. ${task.text}`).join('\n')}`
+        : `${quoted(item.title)} 핵심 ${item.summary.length}줄로 정리해 두었어요. 습득하면 서가 위키에도 들어가요.`;
+    setLibrarianSays({
+      text: body + readNote + aiNote,
+      choices: [{ label: '펼쳐 보기', kind: 'pri', run: () => setOpenWindow({ kind: 'book', itemId: item.id }) }, { label: '계속하기' }],
+    });
+  };
+
+  /** 사서가 책을 들고 새로운 도서 방으로 가서 꽂은 뒤, 어떻게 읽었는지 말함 */
+  const tellWhatLibrarianRead = async (updated: Library, item: Item, note: AiNote) => {
+    await walkTo({ kind: 'newBooks' }, { carrying: true }, updated);
+    walker.setPose({});
+    sparkleAt({ kind: 'newBooks' }, updated);
+    comeBackToDeskSoon();
+    sayWhatLibrarianRead(updated, item, note);
+  };
+
   /** 맡긴 자료를 사서가 어떻게 읽었는지 알려 줌 (① 서가 ② 갈래 ③ 할 일 수) */
-  const tellWhatLibrarianRead = (updated: Library, item: Item, note: AiNote) => {
+  const sayWhatLibrarianRead = (updated: Library, item: Item, note: AiNote) => {
+    // 링크 읽기 (12/23): 할 일인지 지식인지 확신이 없으면 한 번만 묻기
+    if (item.branchCheck === 'ask')
+      return setLibrarianSays({
+        text: `읽어 봤어요! ${quoted(item.title)} 새로운 도서에 꽂았어요.\n그런데 해 볼 일일까요, 알아 둘 지식일까요?`,
+        choices: [
+          // 사서가 어느 쪽도 권하지 않게 두 버튼을 같은 모양으로
+          { label: '할 일로 구분해 줘', run: () => chooseBranchAndTell(item.id, 'todo') },
+          { label: '지식으로 정리해 줘', run: () => chooseBranchAndTell(item.id, 'know') },
+          { label: '나중에 정할게요' },
+        ],
+      });
     if (item.unreadable)
       return setLibrarianSays({ text: `어느 서가인지 모르겠어요. 서가 미정으로 새로운 도서에 둘게요.\n한 줄만 적어 주시면 다시 분류할게요.${aiNoteLine(note, item)}` });
     const howItWasRead = `읽어 봤어요! ① 서가: ${shelfTagOf(updated, item)} ② 갈래: ${branchNameOf(item)}${item.branch === 'todo' ? ` ③ 할 일 ${item.tasks.length}개로 나눴어요` : ''}`;
@@ -167,6 +279,7 @@ export function Home({ library, saveLibrary }: { library: Library; saveLibrary: 
     if (isHandingOff) return setToast('잠시만요, 앞의 책을 꽂는 중이에요.');
     setIsHandingOff(true);
     setLibrarianSays({ text: '읽어 보는 중이에요…' });
+    void walker.walkHome().then(() => walker.setPose({ thinking: true }));
     try {
       await job();
     } finally {
@@ -182,12 +295,16 @@ export function Home({ library, saveLibrary }: { library: Library; saveLibrary: 
     return handOffOneAtATime(async () => {
       const result = await handOff.handOffPastedLinks(library, submitted.text);
       if (!(await saveLibrary(result.library))) return;
+      await walkTo({ kind: 'newBooks' }, { carrying: true }, result.library);
+      walker.setPose({});
+      sparkleAt({ kind: 'newBooks' }, result.library, result.addedItems.length > 3);
+      comeBackToDeskSoon();
       const count = (matches: (item: Item) => boolean) => result.addedItems.filter(matches).length;
       const skippedNote = [result.alreadyHandedOffCount && `이미 맡긴 링크 ${result.alreadyHandedOffCount}개`, result.notALinkLineCount && `링크가 아닌 줄 ${result.notALinkLineCount}개`]
         .filter(Boolean)
         .join(' · ');
       setLibrarianSays({
-        text: `옮기기 끝! 링크 ${result.addedItems.length}개를 새로운 도서에 꽂았어요.\n할 일 ${count((i) => i.branch === 'todo')}권 · 지식 ${count((i) => i.branch === 'know' && !i.unreadable)}권 · 서가 미정 ${count((i) => !i.shelfId)}권${skippedNote ? `\n(${skippedNote}는 건너뜀)` : ''}`,
+        text: `옮기기 끝! 링크 ${result.addedItems.length}개를 새로운 도서에 꽂았어요.\n할 일 ${count((i) => i.branch === 'todo')}권 · 지식 ${count((i) => i.branch === 'know' && !i.unreadable)}권 · 서가 미정 ${count((i) => !i.shelfId)}권${count((i) => i.branchCheck === 'ask') ? `\n할 일인지 지식인지 헷갈리는 ${count((i) => i.branchCheck === 'ask')}권은 "확인 필요"를 붙여 두었어요. 펼쳐 보며 골라 주세요.` : ''}${skippedNote ? `\n(${skippedNote}는 건너뜀)` : ''}`,
       });
     });
   };
@@ -213,13 +330,26 @@ export function Home({ library, saveLibrary }: { library: Library; saveLibrary: 
     const updated = withFreshRecommendations(result.library);
     if (!(await saveLibrary(updated))) return;
     const shelf = LibraryLookup.findShelf(updated, item.shelfId);
+    // 사서의 몸짓: 서가에 꽂히면 책을 들고 그 서가로, 도장만 찍혔으면 그 서가로 가서 도장, 습득하며 위키에 넣으면 위키에 쓰는 모습
+    if (shelf && result.newStamps.length) {
+      const target: WalkTarget = { kind: 'shelf', shelfId: shelf.id };
+      await walkTo(target, { carrying: result.wasShelved }, updated);
+      if (result.wroteToWiki) {
+        walker.setPose({ writing: true });
+        await pause(900);
+      }
+      walker.setPose({});
+      sparkleAt(target, updated, Boolean(result.shelfLevelUp));
+      comeBackToDeskSoon();
+    } else sparkleAt({ kind: 'newBooks' }, updated);
     const tasksLeft = LibraryLookup.findItem(updated, item.id)?.tasks.filter((task) => !task.done).length ?? 0;
     const titleOnly = `「${item.title}」`;
     if (action === 'shelfChosen')
       setLibrarianSays({
         text: `${shelf!.name}에 꽂기로 했어요. 서가가 정해지기 전에 해낸 일에도 도장 ${result.newStamps.length}개를 찍었어요.${result.wasShelved ? `\n할 일을 모두 해내서 ${shelf!.name}에 꽂았어요.` : ''}`,
       });
-    else if (action === 'absorb') setLibrarianSays({ text: `${shelf!.name}에 ${quoted(item.title)} 꽂았어요. 습득 도장을 찍고, 소냐 폴더에 md 파일로 남겼어요.` });
+    else if (action === 'absorb')
+      setLibrarianSays({ text: `${shelf!.name}에 ${quoted(item.title)} 꽂았어요. 습득 도장을 찍고, 소냐 폴더에 md 파일로 남겼어요.${result.wroteToWiki ? `\n제가 정리한 요약은 ${shelf!.name} 위키에도 넣고 [[${item.title}]]로 엮어 두었어요.` : ''}` });
     else if (!result.newStamps.length) setLibrarianSays({ text: `해냈어요! 꽂을 서가가 정해지면 그때 도장을 찍어 드릴게요.${tasksLeft ? ` 할 일 ${tasksLeft}개가 남았어요.` : ''}` });
     else if (result.wasShelved) setLibrarianSays({ text: `${titleOnly}의 할 일을 모두 해냈어요!\n${shelf!.name}에 꽂고 다 해냄 도장까지 찍었어요.` });
     else setLibrarianSays({ text: `대출 카드에 도장을 찍었어요.\n${titleOnly}에 할 일 ${tasksLeft}개가 남았어요. 모두 해내면 ${shelf!.name}에 꽂을게요.` });
@@ -253,6 +383,8 @@ export function Home({ library, saveLibrary }: { library: Library; saveLibrary: 
     if (!item) return;
     if (!(await saveLibrary(withFreshRecommendations(editor.releaseItem(library, itemId))))) return;
     setOpenWindow(null);
+    // 방출: 사서가 새로운 도서 방에 가서 책을 빼 옴 (반짝이 없음)
+    void walkTo({ kind: 'newBooks' }).then(comeBackToDeskSoon);
     setLibrarianSays({
       text: `${quoted(item.title)} 방출했어요. 도장과 서가 단계는 그대로예요.`,
       choices: [{ label: '새로운 도서 보기', run: () => setOpenWindow({ kind: 'newBooks' }) }, { label: '계속하기' }],
@@ -302,6 +434,7 @@ export function Home({ library, saveLibrary }: { library: Library; saveLibrary: 
   const bookHandlers: BookHandlers = {
     check: completeTask,
     absorb: absorbKnowledge,
+    chooseBranch: (itemId, branch) => void chooseBranchAndTell(itemId, branch),
     release: (itemId) => setOpenWindow({ kind: 'confirmRelease', itemId }),
     move: async (itemId, shelfId) => {
       // 서가 미정에서 서가를 정했으면 밀린 도장부터 (docs/grip T8)
@@ -352,8 +485,17 @@ export function Home({ library, saveLibrary }: { library: Library; saveLibrary: 
           aiSummaryFailed = true;
         }
       }
-      if (!(await saveLibrary(editor.appendToShelfWiki(library, shelf.id, itemId, exporter.wikiSectionFor(item, summaryLines))))) return;
+      const withWiki = editor.appendToShelfWiki(library, shelf.id, itemId, exporter.wikiSectionFor(item, summaryLines));
+      if (!(await saveLibrary(withWiki))) return;
       setOpenWindow(null);
+      // 사서가 그 서가로 가서 위키에 적는 모습
+      const target: WalkTarget = { kind: 'shelf', shelfId: shelf.id };
+      await walkTo(target, { writing: false }, withWiki);
+      walker.setPose({ writing: true });
+      await pause(1100);
+      walker.setPose({});
+      sparkleAt(target, withWiki);
+      comeBackToDeskSoon();
       setLibrarianSays({
         text: `${shelf.name} 위키에 「${item.title}」 요약을 더하고 [[${item.title}]]로 엮어 두었어요.\n위키는 직접 고쳐도 돼요.${aiSummaryFailed ? '\n(AI 도움에 연결하지 못해 할 일로 요약을 대신했어요)' : ''}`,
         choices: [{ label: '위키 보기', kind: 'pri', run: () => setOpenWindow({ kind: 'shelf', shelfId: shelf.id, tab: 'wiki' }) }, { label: '계속하기' }],
@@ -432,6 +574,11 @@ export function Home({ library, saveLibrary }: { library: Library; saveLibrary: 
     if (!(await saveLibrary(added.library))) return;
     const shelf = LibraryLookup.findShelf(added.library, added.shelfId)!;
     setOpenWindow(null);
+    // 새 서가: 사서가 그 방으로 가서 불을 켜고, 방이 반짝임
+    await walkTo({ kind: 'shelf', shelfId: shelf.id }, { carrying: true }, added.library);
+    walker.setPose({});
+    sparkleAt({ kind: 'shelf', shelfId: shelf.id }, added.library, true);
+    comeBackToDeskSoon();
     setLibrarianSays({ text: `빈 방에 ${withParticle(shelf.name, '을', '를')} 들였어요. 이 서가 책을 맡기면 여기로 꽂을게요.` });
   };
 
@@ -503,6 +650,8 @@ export function Home({ library, saveLibrary }: { library: Library; saveLibrary: 
     else if (spot?.kind === 'emptyRoom') setOpenWindow({ kind: 'storage', fromEmptyRoom: true });
     else if (spot?.kind === 'shelf') setOpenWindow({ kind: 'shelf', shelfId: spot.shelfId });
     else if (spot?.kind === 'folder') setOpenWindow({ kind: 'folder' });
+    else if (spot?.kind === 'librarian') openCapture();
+    else if (spot?.kind === 'recommendations') document.getElementById('today-recs')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
   };
 
   const openCapture = () => setCaptureDraft({ tab: 'link', text: '' });
@@ -569,7 +718,7 @@ export function Home({ library, saveLibrary }: { library: Library; saveLibrary: 
         <LibrarySidebar lib={library} h={sidebarHandlers} />
       </section>
       <section class="desk">
-        <section class="panel paper">
+        <section class="panel paper" id="today-recs">
           <h3>
             오늘 추천 <span class="sk">NEW BOOKS: {itemsInNewBooks}</span>
           </h3>

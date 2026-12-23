@@ -1,5 +1,5 @@
 import { SHELF_KINDS, TODO_HINT_WORDS, type ShelfKind } from '../config';
-import type { Branch, ItemType, Shelf, Task } from './model';
+import type { Branch, ItemType, ReadFrom, Shelf, Task } from './model';
 
 /** 사서가 자료를 읽고 낸 결과 (아직 도서관에 넣기 전) */
 export interface ItemAnalysis {
@@ -12,6 +12,11 @@ export interface ItemAnalysis {
   tasks: Task[];
   summary: string[];
   unreadable?: boolean;
+  /** 링크 읽기 (12/23): 링크 종류 · 사서가 확신이 없어 물어볼지 · 어디까지 읽었나 · 사서가 든 이유 한 문장 */
+  linkKind?: string;
+  needsBranchChoice?: boolean;
+  readFrom?: ReadFrom;
+  why?: string;
 }
 
 /** 메모를 맡길 때 사용자가 직접 고른 것 (고르지 않으면 사서가 정함) */
@@ -70,9 +75,12 @@ export class ItemClassifier {
   }
 
   /** 링크를 규칙으로 분석합니다 */
-  analyzeLink(link: string, shelves: Shelf[]): ItemAnalysis {
+  analyzeLink(link: string, shelves: Shelf[], pageTitle?: string): ItemAnalysis {
     const src = link.trim();
-    const { title, host } = this.titleFromLink(src);
+    // 중계가 페이지 제목을 읽어 왔으면(12/23) 주소 끝 낱말보다 그 제목을 믿음
+    const fromLink = this.titleFromLink(src);
+    const host = fromLink.host;
+    const title = pageTitle?.trim() || fromLink.title;
     if (!title) {
       // 제목을 못 읽으면 서가 미정 + "못 읽음" 표시. 사용자가 한 줄 적어 주면 다시 분류합니다
       return { title: `${host}/…`, type: 'link', src, via: host, branch: 'know', shelfId: null, tasks: [], summary: [], unreadable: true };

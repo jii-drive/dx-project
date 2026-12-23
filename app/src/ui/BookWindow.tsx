@@ -16,6 +16,8 @@ export interface BookHandlers {
   setWhen: (itemId: string, i: number, when: string) => void;
   reclassify: (itemId: string, hint: string) => void;
   toWiki: (itemId: string) => void;
+  /** "할 일로 구분해 줘 / 지식으로 정리해 줘" (12/23, 링크 읽기) */
+  chooseBranch: (itemId: string, branch: 'todo' | 'know') => void;
 }
 
 
@@ -29,6 +31,10 @@ export function BookWindow({ lib, id, h, onClose }: { lib: Library; id: string; 
   const done = it.tasks.filter((t) => t.done).length;
   const shelved = it.where === 'shelf';
   const open = lib.shelves.filter((s) => !s.stored || s.id === it.shelfId);
+  // 갈래는 아직 새로운 도서에 있고 해낸 할 일이 없는 링크만 바꿈 (해낸 일은 줄이지 않음, HandOffService.chooseBranch)
+  const canSwitchBranch = it.type === 'link' && !shelved && done === 0;
+  const readFromNote =
+    it.readFrom === 'description' || it.readFrom === 'title' ? '페이지 설명만 보고 정리했어요 (영상 · 로그인 페이지는 내용을 읽지 못해요).' : it.readFrom === 'link-only' ? '페이지를 열지 못해 주소만 보고 정리했어요.' : '';
 
   const saveTasks = async () => {
     const err = await h.editTasks(it.id, editing!.split('\n'));
@@ -44,6 +50,7 @@ export function BookWindow({ lib, id, h, onClose }: { lib: Library; id: string; 
         <span>{it.type === 'link' ? '링크' : '메모'} · {DateMath.shortLabel(it.addedAt)} 맡김</span>
         {shelved && <span>{it.shelvedAt ? `${DateMath.shortLabel(it.shelvedAt)} ` : ''}서가에 꽂힘</span>}
         {it.inWiki && <span>위키에 있음</span>}
+        {it.branchCheck === 'ask' && !shelved && <span class="badge ask">확인 필요</span>}
       </div>
       {it.src && (
         <p class="cap">
@@ -65,6 +72,18 @@ export function BookWindow({ lib, id, h, onClose }: { lib: Library; id: string; 
         )}
       </div>
 
+      {/* 링크 읽기 (12/23): 사서가 할 일인지 지식인지 확신이 없을 때 묻기 */}
+      {it.branchCheck === 'ask' && !shelved && (
+        <div class="state">
+          <b>해 볼 일일까요, 알아 둘 지식일까요?</b>
+          <p>고르시면 사서가 페이지를 다시 읽고 그 갈래로 정리해요. 같은 종류를 두 번 같은 쪽으로 고르시면 다음부터는 묻지 않아요.</p>
+          <div class="actions">
+            <button class="btn" onClick={() => h.chooseBranch(it.id, 'todo')}>할 일로 구분해 줘</button>
+            <button class="btn" onClick={() => h.chooseBranch(it.id, 'know')}>지식으로 정리해 줘</button>
+          </div>
+        </div>
+      )}
+
       {!it.shelfId && !shelved && (
         <div class="state">
           <b>{it.unreadable ? '어느 서가인지 모르겠어요' : '꽂을 서가가 정해지지 않았어요'}</b>
@@ -80,6 +99,7 @@ export function BookWindow({ lib, id, h, onClose }: { lib: Library; id: string; 
         <>
           <div class="sec">
             할 일 {done}/{it.tasks.length}{' '}
+            {canSwitchBranch && it.branchCheck !== 'ask' && editing === null && <button class="btn sm" onClick={() => h.chooseBranch(it.id, 'know')}>지식으로 바꾸기</button>}
             {!shelved && editing === null && (
               <button class="btn sm" onClick={() => (setEditing(it.tasks.map((t) => t.text).join('\n')), setEditErr(''))}>할 일 고치기</button>
             )}
@@ -116,8 +136,17 @@ export function BookWindow({ lib, id, h, onClose }: { lib: Library; id: string; 
 
       {it.branch === 'know' && (
         <>
-          <div class="sec">사서 요약</div>
-          {it.summary.length ? <ul>{it.summary.map((l) => <li>{l}</li>)}</ul> : <p class="cap">AI 도움이 꺼져 있어 요약을 비워 두었어요. 원문을 보고 판단해 주세요.</p>}
+          <div class="sec">
+            사서 요약{' '}
+            {canSwitchBranch && it.branchCheck !== 'ask' && <button class="btn sm" onClick={() => h.chooseBranch(it.id, 'todo')}>할 일로 바꾸기</button>}
+          </div>
+          {it.summary.length ? (
+            <ul>{it.summary.map((l) => <li>{l}</li>)}</ul>
+          ) : (
+            <p class="cap">{it.ruleOnly ? 'AI 도움이 꺼져 있어 요약을 비워 두었어요. 원문을 보고 판단해 주세요.' : '요약할 내용을 찾지 못했어요. 원문을 보고 판단해 주세요.'}</p>
+          )}
+          {readFromNote && <p class="cap">{readFromNote}</p>}
+          {!shelved && it.summary.length > 0 && <p class="cap">습득하면 이 요약이 서가 위키에도 들어가요.</p>}
           {it.note && <p class="cap">내 메모: {it.note}</p>}
         </>
       )}

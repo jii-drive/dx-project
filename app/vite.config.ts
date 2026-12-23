@@ -1,8 +1,36 @@
-import { defineConfig } from 'vite';
+import { defineConfig, type Plugin } from 'vite';
 import preact from '@preact/preset-vite';
+import { PageRelay } from './src/relay/PageRelay';
+
+/**
+ * 내 컴퓨터(npm run dev)에서도 배포와 같은 링크 페이지 읽기(/api/page/read)를 쓰게 합니다.
+ * 배포에서는 Cloudflare Worker(src/worker.ts)가, 여기서는 같은 PageRelay를 Node에서 돌립니다.
+ */
+function pageRelayForDevServer(): Plugin {
+  const pageRelay = new PageRelay({ timeoutMs: 6000, maxBytes: 400 * 1024 });
+  return {
+    name: 'sonia-page-relay',
+    configureServer(server) {
+      server.middlewares.use(PageRelay.path, async (req, res) => {
+        const chunks: Buffer[] = [];
+        for await (const chunk of req) chunks.push(chunk as Buffer);
+        const origin = `http://${req.headers.host}`;
+        const request = new Request(origin + PageRelay.path, {
+          method: req.method,
+          headers: { 'Content-Type': 'application/json', ...(req.headers.origin ? { Origin: String(req.headers.origin) } : {}) },
+          body: req.method === 'POST' ? Buffer.concat(chunks) : undefined,
+        });
+        const answer = await pageRelay.relay(request);
+        res.statusCode = answer.status;
+        res.setHeader('Content-Type', 'application/json; charset=utf-8');
+        res.end(await answer.text());
+      });
+    },
+  };
+}
 
 export default defineConfig({
-  plugins: [preact()],
+  plugins: [preact(), pageRelayForDevServer()],
   // 내 컴퓨터에서도 배포와 같은 주소(/api/ai/chat)로 AI를 부르게: OpenAI로 넘겨 줌 (키는 저장하지 않음)
   server: {
     proxy: {
