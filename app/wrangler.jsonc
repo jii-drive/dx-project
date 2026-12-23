@@ -1,0 +1,12 @@
+// Cloudflare 배포 설정 (12/23 더함: AI 중계 Worker 때문에 저장소에 둠)
+// 화면 = dist 정적 파일, 그 밖의 주소 = src/worker.ts (지금은 /api/ai/chat 중계만)
+{
+  "name": "sonia",
+  "main": "src/worker.ts",
+  "compatibility_date": "2026-12-01",
+  "assets": { "directory": "./dist", "binding": "ASSETS" },
+  "workers_dev": true,
+  "preview_urls": false,
+  // 요청 기록을 켜지 않음: 중계를 지나는 요청 머리(키)가 로그에 남지 않게
+  "observability": { "enabled": false }
+}

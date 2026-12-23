@@ -30,7 +30,7 @@
 3. 만든 클라이언트 ID · 비밀번호를 Supabase **Authentication → Providers → Google**에 넣고 켭니다
 4. Supabase **Authentication → URL Configuration**
    - Site URL: 배포 주소 (`https://sonia.jikim-true.workers.dev`)
-   - Redirect URLs: 배포 주소와 `http://localhost:5173` 추가
+   - Redirect URLs: `https://sonia.jikim-true.workers.dev/**` 와 `http://localhost:5173/**` 추가 (`/**`는 Redirect URLs에만. Site URL에는 붙이지 않음)
 5. 동의 화면이 "테스트" 상태면 테스트 사용자로 등록한 Google 계정만 로그인됩니다. 베타 테스터가 많으면 "프로덕션으로 게시"합니다 (이메일 · 프로필만 쓰므로 Google 검수가 필요 없음)
 
 ## 4. 앱에 값 넣기

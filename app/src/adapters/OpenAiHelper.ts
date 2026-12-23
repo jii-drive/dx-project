@@ -17,10 +17,12 @@ export type FetchLike = (url: string, init: RequestInit) => Promise<Pick<Respons
  * 메모 원문 · 위키 전체 · 이메일은 보내지 않습니다.
  *
  * 키가 없으면 isEnabled가 false라서 부르는 쪽이 규칙으로 갑니다. 실패하면 AiHelperError를 던지고, 역시 규칙으로 이어 갑니다.
- * 브라우저에서 직접 부르는 길이 막히면(CORS 등) 키를 저장하지 않는 중계(Cloudflare Worker)로 endpoint만 바꿉니다.
+ * 12/23: OpenAI가 거절 답(401 · 429)에 CORS 헤더를 붙이지 않아 브라우저가 이유를 가립니다.
+ * 그래서 우리 사이트의 중계(/api/ai/chat, src/relay/AiRelay.ts)로 보냅니다. 중계는 키를 저장하지 않고 그대로 넘깁니다.
+ * 내 컴퓨터(npm run dev)에서는 vite.config.ts의 proxy가 같은 일을 합니다.
  */
 export class OpenAiHelper implements AiHelper {
-  static readonly endpoint = 'https://api.openai.com/v1/chat/completions';
+  static readonly endpoint = '/api/ai/chat';
 
   constructor(
     private readonly keyStore: AiKeyStore,
@@ -151,7 +153,7 @@ export function explainAiError(error: unknown): string {
     'bad-key': '키가 맞지 않아요. OpenAI에서 키를 다시 확인해 주세요.',
     quota: '사용 한도에 걸렸어요. OpenAI 결제 · 한도를 확인해 주세요.',
     timeout: 'AI가 너무 오래 걸렸어요. 잠시 뒤 다시 해 주세요.',
-    network: 'AI에 연결하지 못했어요. 인터넷을 확인해 주세요.',
+    network: 'AI에 연결하지 못했어요. 인터넷을 확인하고 잠시 뒤 다시 해 주세요.',
     'bad-answer': 'AI의 답을 알아듣지 못했어요. 다시 해 주세요.',
   };
   return messages[code] ?? messages.network;

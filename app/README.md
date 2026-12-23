@@ -55,6 +55,7 @@ npm run build      # 타입 검사 후 dist/ 에 정적 파일
 
 - 주소: https://sonia.jikim-true.workers.dev (링크를 아는 사람은 누구나 열 수 있음. 테스터 초대 전까지 공유하지 않음)
 - Cloudflare Workers & Pages → `sonia` (Workers). GitHub `jii-drive/dx-project`의 `main`에 푸시하면 자동으로 다시 배포
-- 설정: Path `app` · Build command `npm run build` · Deploy command `npx wrangler deploy --assets=./dist --name=sonia --compatibility-date=2026-12-01` · Preview builds 끔 · Cloudflare Access 끔
+- 설정: Path `app` · Build command `npm run build` · Deploy command `npx wrangler deploy` (설정은 `wrangler.jsonc`) · Preview builds 끔 · Cloudflare Access 끔
+- AI 중계 (12/23): OpenAI가 거절 답에 CORS 헤더를 붙이지 않아, 앱은 `/api/ai/chat`(`src/worker.ts` · `src/relay/AiRelay.ts`)으로 부릅니다. 키는 지나가기만 하고 저장 · 기록하지 않습니다. 내 컴퓨터에서는 `vite.config.ts`의 proxy가 같은 일을 합니다
 - 저장소에 `wrangler` 설정 파일이 없어서 배포 로그에 `workers_dev` · `preview_urls` 기본값 경고가 나옴 (문제없음). 설정을 더 바꿀 일이 생기면 `app/wrangler.jsonc`로 옮김
 - Supabase 값(`VITE_SUPABASE_URL` · `VITE_SUPABASE_ANON_KEY`)은 빌드할 때 들어가므로 Settings → Build의 **빌드 변수**에 넣고 다시 배포 (런타임 변수가 아님)
