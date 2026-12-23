@@ -8,7 +8,11 @@
 ## 1. 프로젝트 만들기
 
 1. https://supabase.com 에 가입하고 **New project**
-2. Region: **Northeast Asia (Seoul)** · 데이터베이스 비밀번호는 비밀번호 관리자에 저장
+2. 만들기 화면에서
+   - GitHub: 연결하지 않음 (표는 아래 2절 SQL로 한 번 만듦)
+   - Region: **Northeast Asia (Seoul)** (개인정보 처리 안내에 "서울 지역"이라고 적어 둠. Auto로 두지 않음)
+   - Database password: Generate로 만들고 비밀번호 관리자에 저장 (앱은 쓰지 않음)
+   - Data access: Enable Data API **켬** · Grant API access to new tables automatically **끔** (권한은 SQL에서 직접 줌) · Enable RLS on new tables automatically **켬** (SQL에서도 켜지만 안전망)
 3. 만들어지면 **Project Settings → API**에서 두 값을 확인합니다
    - Project URL → `VITE_SUPABASE_URL`
    - `anon` `public` 키 → `VITE_SUPABASE_ANON_KEY` (공개되도록 만든 키. `service_role` 키는 **절대 쓰지 않습니다**)

@@ -19,6 +19,11 @@ create table if not exists public.libraries (
 -- 행 단위 접근 제한(RLS): 로그인한 사람은 자기 줄만 읽고 쓸 수 있음
 alter table public.libraries enable row level security;
 
+-- 표 권한을 직접 줍니다 (12/23 더함). 프로젝트를 만들 때 "Grant API access to new tables automatically"를 꺼도 되게.
+-- 로그인한 사람(authenticated)만 표에 닿을 수 있고, 그 안에서도 위 RLS 때문에 자기 줄만 보입니다. 로그인 안 한 사람(anon)은 표에 닿지 못합니다
+revoke all on table public.libraries from anon;
+grant select, insert, update, delete on table public.libraries to authenticated;
+
 drop policy if exists "자기 도서관만 읽기" on public.libraries;
 create policy "자기 도서관만 읽기" on public.libraries
   for select using (auth.uid() = user_id);
