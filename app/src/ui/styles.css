@@ -50,6 +50,9 @@ body { margin: 0; background: var(--bg); color: var(--lite); font: var(--t-body)
 .badge.know { background: var(--know); }
 .badge.ask { background: var(--wood, #e8c47a); }
 .win.wide { width: min(760px, 94vw); }
+/* 소냐 폴더 창 (12/23): 파일 목록 + 마크다운을 나란히 보는 창이라 넓게(760 → 1120px, 약 1.5배, 1280px 화면에서도 여백이 남게) */
+.win.folderwin { width: min(1120px, 94vw); }
+.win.folderwin .bd { overflow-x: hidden; }
 .win.err .tb { background: var(--dng); color: #fff; }
 .win .bd { max-height: 72vh; overflow: auto; }
 .filters { display: flex; gap: 6px; margin: 10px 0; }
@@ -91,7 +94,16 @@ body { margin: 0; background: var(--bg); color: var(--lite); font: var(--t-body)
 .stamps { display: flex; gap: 4px; flex-wrap: wrap; margin: 6px 0; }
 .stamps i { width: 14px; height: 14px; background: var(--acc); display: inline-block; font-style: normal; }
 .stamps i.small { width: 10px; height: 10px; align-self: center; }
-.folder { display: grid; grid-template-columns: 240px 1fr; gap: 12px; margin-top: 10px; }
+.folder { display: grid; grid-template-columns: 260px minmax(0, 1fr); gap: 16px; margin-top: 10px; }
+/* 긴 주소(source:)처럼 띄어쓰기 없는 줄도 접어서, 자료 파일도 _위키.md처럼 가로 스크롤 없이 보이게 */
+.folder .doc { min-width: 0; }
+.folder .doc .wiki-ed { min-height: 44vh; resize: vertical; }
+/* 소냐 폴더: 저장하지 않고 떠날 때 묻는 칸 (창 위에 겹쳐 띄움) */
+.win { position: relative; }
+.askleave { position: absolute; inset: 0; background: rgba(35, 26, 18, .45); display: grid; place-items: center; z-index: 2; }
+.askleave .state { max-width: 420px; box-shadow: var(--shadow); }
+.askleave .actions { justify-content: center; }
+.folder .doc pre.wiki { overflow-x: hidden; overflow-wrap: anywhere; word-break: break-word; max-height: 52vh; }
 .tree { max-height: 52vh; overflow: auto; border-right: 2px solid var(--line); padding-right: 8px; }
 .tree .sec { margin: 8px 0 4px; }
 .file { display: block; width: 100%; text-align: left; background: none; border: 0; padding: 3px 6px; font: var(--t-cap) var(--ui); color: var(--ink); cursor: pointer; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

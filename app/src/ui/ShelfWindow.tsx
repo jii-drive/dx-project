@@ -106,7 +106,7 @@ export function ShelfWindow({ lib, id, tab0, focusItemId, h, onClose }: { lib: L
               ) : (
                 <div class="state"><b>위키가 비어 있어요</b><p>꽂힌 책을 펼쳐 "위키에 기록"을 눌러 보세요.</p></div>
               )}
-              <div class="actions"><button class="btn" onClick={() => setWiki(s.wiki || `# ${s.name}\n\n`)}>직접 고치기</button></div>
+              <div class="actions"><button class="btn" onClick={() => setWiki(s.wiki || `# ${s.name}\n\n`)}>수정하기</button></div>
             </>
           ) : (
             <>
