@@ -20,7 +20,7 @@ async function startLibraryWithMemo(device: TestDevice, memo: string) {
 
 async function handOffMemo(device: TestDevice, memo: string) {
   const { services } = device;
-  const outcome = services.handOff.handOffMemo(services.keeper.current!, memo, { branch: 'todo' });
+  const outcome = await services.handOff.handOffMemo(services.keeper.current!, memo, { branch: 'todo' });
   if (outcome.kind !== 'placed') throw new Error('맡기기 실패');
   await services.keeper.replace(outcome.library);
 }

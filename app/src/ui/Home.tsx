@@ -39,7 +39,7 @@ type OpenWindow =
   | { kind: 'book'; itemId: string }
   | { kind: 'confirmRelease'; itemId: string }
   | { kind: 'levelUp'; shelfName: string; change: ShelfLevelUp; returnTo: OpenWindow | null }
-  | { kind: 'shelf'; shelfId: string; tab?: ShelfTab }
+  | { kind: 'shelf'; shelfId: string; tab?: ShelfTab; focusItemId?: string }
   | { kind: 'storage'; fromEmptyRoom?: boolean }
   | { kind: 'folder' }
   | { kind: 'confirmImport'; importedLibrary: Library }
@@ -100,7 +100,8 @@ export function Home({ library, saveLibrary }: { library: Library; saveLibrary: 
   latestLibrary.current = library;
 
   const [librarianSays, setLibrarianSays] = useState<Say | null>({
-    text: `어서 오세요, ${withParticle(library.libName, '이에요', '예요')}.\n크롬 주소창의 링크를 끌어서 지도 위 저에게 놓아 주세요.`,
+    // 첫 인사는 사서가 자기 이름으로 합니다 (도서관 이름이 아니라, 12/23 기획자 요청)
+    text: `어서 오세요, ${library.libName}의 사서 ${withParticle(library.librarianName, '이에요', '예요')}.\n크롬 주소창의 링크를 끌어서 지도 위 저에게 놓아 주세요.`,
   });
   const [captureDraft, setCaptureDraft] = useState<CaptureDraft | null>(null);
   const [isHandingOff, setIsHandingOff] = useState(false);
@@ -213,7 +214,14 @@ export function Home({ library, saveLibrary }: { library: Library; saveLibrary: 
   // ── 맡기기 ────────────────────────────────────────────────
 
   const aiNoteLine = (note: AiNote, item: Item) => {
-    if (note === 'failed') return '\n(AI 도움에 연결하지 못해 제목과 주소로 정했어요)';
+    if (note === 'failed') return item.type === 'memo' ? '\n(AI 도움에 연결하지 못해 메모의 낱말로 정했어요)' : '\n(AI 도움에 연결하지 못해 제목과 주소로 정했어요)';
+    // 메모 읽기 (12/23): 사서가 큰 할 일을 단계로 나눴거나 다듬었으면, 원문은 남겨 두었다고 알림
+    if (note === null && item.type === 'memo' && item.note) {
+      const memoLineCount = item.note.split('\n').filter((line) => line.trim()).length;
+      return item.branch === 'todo' && item.tasks.length > memoLineCount
+        ? '\n큰 할 일이라 해 볼 수 있는 단계로 나눠 봤어요. 원문은 "내 메모"에 남겨 뒀어요.'
+        : '\n원문은 "내 메모"에 남겨 뒀어요.';
+    }
     const summaryWasSkipped = note === 'off' && item.type === 'link' && item.branch === 'know' && !item.unreadable;
     return summaryWasSkipped ? '\n(AI 도움이 꺼져 있어 요약은 비워 뒀어요)' : '';
   };
@@ -224,7 +232,8 @@ export function Home({ library, saveLibrary }: { library: Library; saveLibrary: 
    */
   const chooseBranchAndTell = async (itemId: string, branch: 'todo' | 'know') => {
     setOpenWindow(null);
-    setLibrarianSays({ text: branch === 'todo' ? '페이지를 읽고 할 일로 나누는 중이에요…' : '페이지를 읽고 정리하는 중이에요…' });
+    const readingWhat = LibraryLookup.findItem(latestLibrary.current, itemId)?.type === 'memo' ? '메모를 다시 읽고' : '페이지를 읽고';
+    setLibrarianSays({ text: branch === 'todo' ? `${readingWhat} 할 일로 나누는 중이에요…` : `${readingWhat} 정리하는 중이에요…` });
     void walkTo({ kind: 'newBooks' }, { thinking: true });
     const result = await handOff.chooseBranch(latestLibrary.current, itemId, branch);
     if (!result) {
@@ -294,6 +303,12 @@ export function Home({ library, saveLibrary }: { library: Library; saveLibrary: 
         const placed = handOff.placeInNewBooks(library, outcome.analysis, outcome.aiNote, bringShelfBack);
         if (await saveLibrary(placed.library)) tellWhatLibrarianRead(placed.library, placed.item, outcome.aiNote);
       };
+      // 다시 배치하려면 빈 방이 있어야 함 (12/23 V2). 없으면 새로운 도서에만 두고 그렇게 알림
+      if (!shelfRooms.hasEmptyRoom(library))
+        return setLibrarianSays({
+          text: `${shelfName.replace(/\s*서가$/, '')} 책 같아요. ${withParticle(shelfName, '은', '는')} 창고에 있고 지금은 빈 방이 없어서, 새로운 도서에 꽂아 둘게요.`,
+          choices: [{ label: '좋아요', kind: 'pri', run: () => placeAndTell(false) }],
+        });
       return setLibrarianSays({
         text: `${shelfName.replace(/\s*서가$/, '')} 책 같아요. ${withParticle(shelfName, '은', '는')} 창고에 보관해 두었는데, ${withParticle(shelfName, '을', '를')} 다시 배치할까요?`,
         choices: [
@@ -322,7 +337,7 @@ export function Home({ library, saveLibrary }: { library: Library; saveLibrary: 
     setCaptureDraft(null);
     if (submitted.k === 'link') return handOffOneAtATime(async () => finishHandOff(await handOff.handOffLink(library, submitted.link)));
     if (submitted.k === 'memo')
-      return handOffOneAtATime(async () => finishHandOff(handOff.handOffMemo(library, submitted.text, { branch: submitted.branch, shelfId: submitted.shelfId })));
+      return handOffOneAtATime(async () => finishHandOff(await handOff.handOffMemo(library, submitted.text, { branch: submitted.branch, shelfId: submitted.shelfId })));
     return handOffOneAtATime(async () => {
       const result = await handOff.handOffPastedLinks(library, submitted.text);
       if (!(await saveLibrary(result.library))) return;
@@ -347,10 +362,14 @@ export function Home({ library, saveLibrary }: { library: Library; saveLibrary: 
     const item = LibraryLookup.findItem(library, itemId);
     const shelf = item && LibraryLookup.findShelf(library, item.shelfId);
     if (!shelf?.stored) return continueWith(library);
+    if (!shelfRooms.hasEmptyRoom(library))
+      return setLibrarianSays({
+        text: `${withParticle(shelf.name, '은', '는')} 창고에 있는데 지금은 빈 방이 없어요. 다른 서가를 창고에 보관하면 ${withParticle(shelf.name, '을', '를')} 다시 배치하고 꽂을 수 있어요.`,
+      });
     setLibrarianSays({
       text: `${withParticle(shelf.name, '은', '는')} 창고에 보관해 두었어요. ${withParticle(shelf.name, '을', '를')} 다시 배치하고 꽂을까요?`,
       choices: [
-        { label: '다시 배치하기', kind: 'pri', run: () => continueWith(editor.setShelfStored(library, shelf.id, false)) },
+        { label: '다시 배치하기', kind: 'pri', run: () => continueWith(shelfRooms.bringShelfBack(library, shelf.id, editor)) },
         { label: '그만두기' },
       ],
     });
@@ -413,8 +432,9 @@ export function Home({ library, saveLibrary }: { library: Library; saveLibrary: 
     if (!item) return;
     if (!(await saveLibrary(withFreshRecommendations(editor.releaseItem(library, itemId))))) return;
     setOpenWindow(null);
-    // 방출: 사서가 새로운 도서 방에 가서 책을 빼 옴 (반짝이 없음)
-    void walkTo({ kind: 'newBooks' }).then(comeBackToDeskSoon);
+    // 방출: 사서가 그 책이 있던 곳(새로운 도서 방 · 서가)에 가서 책을 빼 옴 (반짝이 없음)
+    const wasShelvedOn = item.where === 'shelf' && !item.storedAt ? LibraryLookup.findShelf(library, item.shelfId) : undefined;
+    void walkTo(wasShelvedOn && !wasShelvedOn.stored ? { kind: 'shelf', shelfId: wasShelvedOn.id } : item.where === 'shelf' ? { kind: 'storage' } : { kind: 'newBooks' }).then(comeBackToDeskSoon);
     setLibrarianSays({
       text: `${quoted(item.title)} 방출했어요. 도장과 서가 단계는 그대로예요.`,
       choices: [{ label: '새로운 도서 보기', run: () => setOpenWindow({ kind: 'newBooks' }) }, { label: '계속하기' }],
@@ -466,6 +486,13 @@ export function Home({ library, saveLibrary }: { library: Library; saveLibrary: 
     absorb: absorbKnowledge,
     chooseBranch: (itemId, branch) => void chooseBranchAndTell(itemId, branch),
     release: (itemId) => setOpenWindow({ kind: 'confirmRelease', itemId }),
+    store: (itemId) => void storeBook(itemId),
+    // 위키에 기록한 책 → 그 서가 창의 위키 탭에서 그 덩어리를 비춤 (12/23)
+    showInWiki: (itemId) => {
+      const item = LibraryLookup.findItem(library, itemId);
+      if (item?.shelfId) setOpenWindow({ kind: 'shelf', shelfId: item.shelfId, tab: 'wiki', focusItemId: itemId });
+    },
+    bringBack: (itemId) => void bringBookBack(itemId),
     move: async (itemId, shelfId) => {
       // 서가 미정에서 서가를 정했으면 밀린 도장부터 (docs/grip T8)
       const moved = editor.moveItemToShelf(library, itemId, shelfId);
@@ -537,7 +564,7 @@ export function Home({ library, saveLibrary }: { library: Library; saveLibrary: 
 
   const sidebarHandlers: SidebarHandlers = {
     openNewBooks: () => setOpenWindow({ kind: 'newBooks' }),
-    openShelf: (shelfId) => setOpenWindow({ kind: 'shelf', shelfId }),
+    openShelf: (shelfId) => openShelfOrSuggestStoring(shelfId),
     openStorage: () => setOpenWindow({ kind: 'storage' }),
     openEmptyRoom: () => setOpenWindow({ kind: 'storage', fromEmptyRoom: true }),
   };
@@ -588,14 +615,82 @@ export function Home({ library, saveLibrary }: { library: Library; saveLibrary: 
       if (saved) setToast(`서가 이름을 ${withParticle(newName, '으로', '로')} 바꿨어요.`);
       return saved;
     },
-    store: async (shelfId) => {
-      const shelf = LibraryLookup.findShelf(library, shelfId)!;
-      if (!(await saveLibrary(editor.setShelfStored(library, shelfId, true)))) return;
-      setOpenWindow(null);
-      setLibrarianSays({
-        text: `${withParticle(shelf.name, '을', '를')} 창고에 보관했어요. 지도에는 빈 자리로 남고, 도장과 단계는 그대로예요.\n빈 자리를 누르면 언제든 다시 배치할 수 있어요.`,
-      });
-    },
+    store: (shelfId) => void storeShelf(shelfId),
+    storeBook: (itemId) => void storeBook(itemId),
+    toWiki: (itemId) => bookHandlers.toWiki(itemId),
+  };
+
+  /**
+   * 서가를 창고에 보관 (12/23 V2): 사서가 그 방에 가서 책을 안고 → 로비 뒤 창고 문으로 옮긴 뒤 → 방이 빈 방("+")이 됨.
+   * 저장은 옮기기를 마친 뒤에 합니다. 먼저 저장하면 방이 사라져 사서가 갈 곳이 없어지므로.
+   */
+  const storeShelf = async (shelfId: string) => {
+    const shelf = LibraryLookup.findShelf(library, shelfId);
+    if (!shelf) return;
+    setOpenWindow(null);
+    setLibrarianSays({ text: `${shelf.name} 책을 창고로 옮기는 중이에요…` });
+    await walkTo({ kind: 'shelf', shelfId }, { carrying: true });
+    await pause(350);
+    await walkTo({ kind: 'storage' }, { carrying: true });
+    const stored = editor.setShelfStored(latestLibrary.current, shelfId, true);
+    if (!(await saveLibrary(stored))) return void walker.walkHome();
+    walker.setPose({});
+    sparkleAt({ kind: 'storage' }, stored);
+    comeBackToDeskSoon();
+    setLibrarianSays({
+      text: `${withParticle(shelf.name, '을', '를')} 창고에 보관했어요. 방은 빈 방이 되었고, 도장 · LV · 책은 그대로예요.\n로비 뒤 창고 문을 누르면 언제든 다시 배치할 수 있어요.`,
+    });
+  };
+
+  /** 꽂힌 책 한 권을 창고로 (12/23 V2): 사서가 그 서가에서 책을 빼 창고 문으로 가져감 */
+  const storeBook = async (itemId: string) => {
+    const item = LibraryLookup.findItem(library, itemId);
+    if (!item?.shelfId) return;
+    setOpenWindow(null);
+    await walkTo({ kind: 'shelf', shelfId: item.shelfId }, { carrying: true });
+    await walkTo({ kind: 'storage' }, { carrying: true });
+    const stored = editor.setBookStored(latestLibrary.current, itemId, true);
+    if (!(await saveLibrary(stored))) return void walker.walkHome();
+    walker.setPose({});
+    sparkleAt({ kind: 'storage' }, stored);
+    comeBackToDeskSoon();
+    setLibrarianSays({ text: `${quoted(item.title)} 창고에 치워 두었어요. 도장은 그대로이고, 창고에서 언제든 다시 꽂을 수 있어요.` });
+  };
+
+  /** 창고에 치운 책을 서가에 다시 꽂기 */
+  const bringBookBack = async (itemId: string) => {
+    const item = LibraryLookup.findItem(library, itemId);
+    if (!item?.shelfId) return;
+    const back = editor.setBookStored(library, itemId, false);
+    if (!(await saveLibrary(back))) return;
+    setOpenWindow(null);
+    const shelf = LibraryLookup.findShelf(back, item.shelfId);
+    if (shelf && !shelf.stored) {
+      await walkTo({ kind: 'storage' }, { carrying: true }, back);
+      await walkTo({ kind: 'shelf', shelfId: shelf.id }, { carrying: true }, back);
+      walker.setPose({});
+      sparkleAt({ kind: 'shelf', shelfId: shelf.id }, back);
+      comeBackToDeskSoon();
+    }
+    setLibrarianSays({ text: `${quoted(item.title)} ${shelf?.name ?? '서가'}에 다시 꽂았어요.` });
+  };
+
+  /**
+   * 불 꺼진 서가를 누르면 (12/23 V2): 바로 열지 않고 사서가 창고 보관을 제안합니다.
+   * 보관은 지우는 게 아니고 언제든 되돌릴 수 있어서, 덜 보는 서가를 치워 지도를 가볍게 하자는 뜻입니다.
+   */
+  const openShelfOrSuggestStoring = (shelfId: string) => {
+    const shelf = LibraryLookup.findShelf(library, shelfId);
+    if (!shelf || shelf.stored || growth.isShelfLit(library, shelfId)) return setOpenWindow({ kind: 'shelf', shelfId });
+    const quietDays = growth.daysSinceShelfActive(library, shelfId);
+    setLibrarianSays({
+      text: `${withParticle(shelf.name, '은', '는')} ${quietDays}일째 조용해서 불을 꺼 두었어요.\n창고에 보관해 둘까요? 지우는 게 아니라서 도장 · LV · 책은 그대로이고, 언제든 다시 배치할 수 있어요.`,
+      choices: [
+        { label: '창고에 보관하기', kind: 'pri', run: () => void storeShelf(shelfId) },
+        { label: '서가 열어 보기', run: () => setOpenWindow({ kind: 'shelf', shelfId }) },
+        { label: '그대로 두기' },
+      ],
+    });
   };
 
   /** 빈 방에 새 서가 들이기 (12/23 기획자 결정, docs/grip T6) */
@@ -612,11 +707,24 @@ export function Home({ library, saveLibrary }: { library: Library; saveLibrary: 
     setLibrarianSays({ text: `빈 방에 ${withParticle(shelf.name, '을', '를')} 들였어요. 이 서가 책을 맡기면 여기로 꽂을게요.` });
   };
 
+  /** 창고의 서가를 다시 배치 (빈 방이 있어야 함, ShelfRooms.bringShelfBack). 사서가 창고 문에서 그 방으로 책을 옮김 */
   const bringShelfBack = async (shelfId: string) => {
     const shelf = LibraryLookup.findShelf(library, shelfId)!;
-    if (!(await saveLibrary(editor.setShelfStored(library, shelfId, false)))) return;
+    let back: Library;
+    try {
+      back = shelfRooms.bringShelfBack(library, shelfId, editor);
+    } catch (error) {
+      if (error instanceof EditRefusedError) return setLibrarianSays({ text: error.message });
+      throw error;
+    }
+    if (!(await saveLibrary(back))) return;
     setOpenWindow(null);
-    setLibrarianSays({ text: `${withParticle(shelf.name, '을', '를')} 다시 배치했어요. 도장 · 단계 · 책 그대로예요.` });
+    await walkTo({ kind: 'storage' }, { carrying: true }, back);
+    await walkTo({ kind: 'shelf', shelfId }, { carrying: true }, back);
+    walker.setPose({});
+    sparkleAt({ kind: 'shelf', shelfId }, back, true);
+    comeBackToDeskSoon();
+    setLibrarianSays({ text: `${withParticle(shelf.name, '을', '를')} 다시 배치했어요. 도장 · LV · 책 그대로예요.` });
   };
 
   // ── 소냐 폴더 · 내보내기 · 불러오기 ─────────────────────────
@@ -678,7 +786,7 @@ export function Home({ library, saveLibrary }: { library: Library; saveLibrary: 
     if (spot?.kind === 'newBooks') setOpenWindow({ kind: 'newBooks' });
     else if (spot?.kind === 'storage') setOpenWindow({ kind: 'storage' });
     else if (spot?.kind === 'emptyRoom') setOpenWindow({ kind: 'storage', fromEmptyRoom: true });
-    else if (spot?.kind === 'shelf') setOpenWindow({ kind: 'shelf', shelfId: spot.shelfId });
+    else if (spot?.kind === 'shelf') openShelfOrSuggestStoring(spot.shelfId);
     else if (spot?.kind === 'folder') setOpenWindow({ kind: 'folder' });
     else if (spot?.kind === 'librarian') openCapture();
     else if (spot?.kind === 'recommendations') document.getElementById('today-recs')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
@@ -816,10 +924,18 @@ export function Home({ library, saveLibrary }: { library: Library; saveLibrary: 
       {openWindow?.kind === 'newBooks' && <NewBooks lib={library} h={recommendationHandlers} onCapture={() => (closeWindow(), openCapture())} onClose={closeWindow} />}
       {openWindow?.kind === 'book' && <BookWindow key={openWindow.itemId} lib={library} id={openWindow.itemId} h={bookHandlers} onClose={closeWindow} />}
       {openWindow?.kind === 'shelf' && (
-        <ShelfWindow key={openWindow.shelfId + (openWindow.tab ?? '')} lib={library} id={openWindow.shelfId} tab0={openWindow.tab} h={shelfHandlers} onClose={closeWindow} />
+        <ShelfWindow
+          key={openWindow.shelfId + (openWindow.tab ?? '') + (openWindow.focusItemId ?? '')}
+          lib={library}
+          id={openWindow.shelfId}
+          tab0={openWindow.tab}
+          focusItemId={openWindow.focusItemId}
+          h={shelfHandlers}
+          onClose={closeWindow}
+        />
       )}
       {openWindow?.kind === 'storage' && (
-        <StorageWindow lib={library} offerNewShelf={!!openWindow.fromEmptyRoom} onPlace={bringShelfBack} onAddShelf={addNewShelf} onClose={closeWindow} />
+        <StorageWindow lib={library} offerNewShelf={!!openWindow.fromEmptyRoom} onPlace={bringShelfBack} onPlaceBook={bringBookBack} onOpenBook={(itemId) => setOpenWindow({ kind: 'book', itemId })} onAddShelf={addNewShelf} onClose={closeWindow} />
       )}
       {openWindow?.kind === 'confirmRelease' && (
         <ConfirmRelease title={LibraryLookup.findItem(library, openWindow.itemId)?.title ?? ''} onYes={() => releaseItem(openWindow.itemId)} onClose={closeWindow} />

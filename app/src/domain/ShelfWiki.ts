@@ -1,0 +1,63 @@
+import { MarkdownExporter } from './MarkdownExporter';
+import type { Item } from './model';
+
+/** 서가 위키의 한 덩어리: "## 제목" 한 줄과 그 아래 줄들 */
+export interface WikiSection {
+  /** 제목 (## 뒤). 맨 위 "# 서가 이름"이나 제목 없는 앞부분은 '' */
+  heading: string;
+  /** 제목 아래 줄들 (글머리 "- " 는 떼고, [[링크]] 줄은 빼고) */
+  lines: string[];
+  /** 이 덩어리가 가리키는 자료 이름 ([[이름]]). 없으면 null */
+  linkName: string | null;
+}
+
+/**
+ * 서가 위키(_위키.md)를 읽기만 하는 도우미 (12/23, 서가 창에서 책 ↔ 위키 오가기).
+ * 위키는 사용자가 직접 고쳐도 되는 마크다운이라, 모양이 조금 달라도 깨지지 않게 느슨하게 읽습니다.
+ * 자료와 위키 덩어리는 [[자료 이름]]으로 엮고(MarkdownExporter가 위키에 기록할 때 넣는 꼬리), 없으면 제목으로 찾습니다.
+ */
+export class ShelfWiki {
+  static sections(wiki: string): WikiSection[] {
+    const sections: WikiSection[] = [];
+    let current: WikiSection = { heading: '', lines: [], linkName: null };
+    for (const rawLine of wiki.split('\n')) {
+      const line = rawLine.trim();
+      const heading = line.match(/^#{2,}\s+(.*)$/);
+      if (heading) {
+        sections.push(current);
+        current = { heading: heading[1].trim(), lines: [], linkName: null };
+        continue;
+      }
+      if (!line || /^#\s/.test(line)) continue;
+      const link = line.match(/^(?:[-*]\s*)?\[\[([^\]]+)\]\]$/);
+      if (link) {
+        current.linkName = link[1].trim();
+        continue;
+      }
+      current.lines.push(line.replace(/^[-*]\s+/, ''));
+    }
+    sections.push(current);
+    return sections.filter((section) => section.heading || section.lines.length);
+  }
+
+  /** 위키에 [[링크]]로 쓰는 자료 이름 (파일 이름과 같음) */
+  static linkNameOf(item: Item): string {
+    return MarkdownExporter.safeFileName(item.title);
+  }
+
+  /** 그 자료의 위키 덩어리: [[링크]]가 맞는 것, 없으면 제목이 같은 것 */
+  static sectionFor(wiki: string, item: Item): WikiSection | undefined {
+    return ShelfWiki.findSectionIn(ShelfWiki.sections(wiki), item);
+  }
+
+  /** 이미 나눈 덩어리들에서 그 자료의 것을 찾음 (화면이 같은 덩어리를 그대로 비추려고) */
+  static findSectionIn(sections: WikiSection[], item: Item): WikiSection | undefined {
+    const linkName = ShelfWiki.linkNameOf(item);
+    return sections.find((section) => section.linkName === linkName) ?? sections.find((section) => section.heading === item.title);
+  }
+
+  /** [[이름]]이 가리키는 자료 (서가 창의 위키에서 링크를 누르면 그 책으로 가려고) */
+  static itemForLink(items: Item[], linkName: string): Item | undefined {
+    return items.find((item) => ShelfWiki.linkNameOf(item) === linkName) ?? items.find((item) => item.title === linkName);
+  }
+}

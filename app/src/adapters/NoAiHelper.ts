@@ -9,6 +9,9 @@ export class NoAiHelper implements AiHelper {
   analyzeLink(): Promise<never> {
     return Promise.reject(new AiHelperError('no-key'));
   }
+  analyzeMemo(): Promise<never> {
+    return Promise.reject(new AiHelperError('no-key'));
+  }
   summarize(): Promise<never> {
     return Promise.reject(new AiHelperError('no-key'));
   }

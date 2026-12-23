@@ -180,6 +180,18 @@ export class MapLayout {
   static readonly librarianHome: Point = [MapLayout.lobby.x + MapLayout.lobby.w / 2, MapLayout.lobby.y + 44];
   /** 사서 책상 (사서 앞) */
   static readonly desk: Point = [MapLayout.lobby.x + MapLayout.lobby.w / 2, MapLayout.lobby.y + 62];
+  /**
+   * 창고 문 (12/23 V2): 로비 뒷벽 가운데, 사서 바로 뒤.
+   * 창고는 지도에 방을 차지하지 않고 이 문 너머에 있다고 봅니다 (서가 방 수를 줄이지 않으려고).
+   */
+  static readonly storageDoor: Rect = { x: MapLayout.lobby.x + MapLayout.lobby.w / 2 - 8, y: MapLayout.lobby.y + 2, w: 16, h: 18 };
+
+  /** 책상에서 창고 문 앞까지 (사서 뒤로 몇 걸음) */
+  static routeToStorageDoor(): Point[] {
+    const [hx] = MapLayout.librarianHome;
+    return [[hx, MapLayout.storageDoor.y + MapLayout.storageDoor.h + 4]];
+  }
+
   /** 로비 오른쪽 문의 y (가운데 복도와 같은 높이) */
   static readonly lobbyDoorY = MapLayout.lobby.y + 74;
 

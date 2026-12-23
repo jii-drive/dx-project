@@ -1,8 +1,9 @@
 import type { SoniaSettings } from '../config';
 import type { ItemAnalysis } from '../domain/ItemClassifier';
 import type { ReadFrom, Shelf, Task } from '../domain/model';
-import { AiHelperError, type AiHelper, type LinkContext } from '../ports/AiHelper';
+import { AiHelperError, type AiHelper, type LinkContext, type MemoContext } from '../ports/AiHelper';
 import linkReadingSkill from '../ai/link-reading-skill.md?raw';
+import memoReadingSkill from '../ai/memo-reading-skill.md?raw';
 import type { AiKeyStore } from '../ports/AiKeyStore';
 
 /** fetch를 바꿔 끼울 수 있게 (시험에서는 가짜 응답) */
@@ -15,7 +16,8 @@ export type FetchLike = (url: string, init: RequestInit) => Promise<Pick<Respons
  * - 링크 분석: 링크 주소와 서가 이름 목록. 페이지 내용은 읽지 않습니다(브라우저가 남의 페이지를 열 수 없으므로)
  * - 위키 요약: 자료 제목과 할 일 · 요약 몇 줄
  * - 사서에게 묻기: 사용자의 질문과 후보 자료의 제목
- * 메모 원문 · 위키 전체 · 이메일은 보내지 않습니다.
+ * - 메모 읽기 (12/23 기획자 결정): 갈래나 꽂을 곳을 "사서가 정하기"로 둔 메모만 본문(앞 2,000자)을 보냄
+ * 위키 전체 · 이메일은 보내지 않습니다.
  *
  * 키가 없으면 isEnabled가 false라서 부르는 쪽이 규칙으로 갑니다. 실패하면 AiHelperError를 던지고, 역시 규칙으로 이어 갑니다.
  * 12/23: OpenAI가 거절 답(401 · 429)에 CORS 헤더를 붙이지 않아 브라우저가 이유를 가립니다.
@@ -87,6 +89,53 @@ export class OpenAiHelper implements AiHelper {
       why: OpenAiHelper.text(answer.why) || undefined,
     };
   }
+
+  /**
+   * 메모 읽기 (12/23): 링크 읽기와 같은 틀. 사서가 할 일은 src/ai/memo-reading-skill.md에 있고, 그 문서를 그대로 줍니다.
+   * 사용자의 원문은 note로 남기고(사서가 다듬어도 잃지 않게), 사용자가 직접 고른 갈래는 그대로 지킵니다.
+   */
+  async analyzeMemo(memo: string, shelves: Shelf[], context: MemoContext): Promise<ItemAnalysis> {
+    const answer = await this.askForJson(
+      memoReadingSkill,
+      JSON.stringify({
+        memo: memo.trim().slice(0, OpenAiHelper.memoCharacterLimit),
+        today: context.today,
+        shelves: shelves.map((shelf) => shelf.name),
+        habits: context.habits ?? [],
+        chosenBranch: context.chosenBranch ?? null,
+        shelfChosen: !!context.shelfChosen,
+      }),
+    );
+    const firstLine = memo.trim().split('\n')[0].slice(0, 40);
+    const title = OpenAiHelper.text(answer.title).slice(0, 40) || firstLine;
+    const branch = context.chosenBranch ?? (answer.branch === 'todo' ? 'todo' : answer.branch === 'know' ? 'know' : null);
+    if (!title || !branch) throw new AiHelperError('bad-answer');
+    const deadline = typeof answer.deadline === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(answer.deadline) ? answer.deadline : null;
+    const taskTexts = branch === 'todo' ? OpenAiHelper.lines(answer.tasks, 5) : [];
+    // 할 일인데 사서가 단계를 못 만들었으면 메모 첫 줄을 할 일로 (빈 할 일 자료는 해낼 수 없으니)
+    const tasks: Task[] = (taskTexts.length || branch === 'know' ? taskTexts : [firstLine]).map((text, index, all) => ({
+      text,
+      done: false,
+      ...(deadline && index === all.length - 1 ? { when: '마감 전' } : {}),
+    }));
+    const summary = branch === 'know' ? OpenAiHelper.lines(answer.summary, 5) : [];
+    return {
+      title,
+      type: 'memo',
+      branch,
+      shelfId: shelves.find((s) => s.name === answer.shelf)?.id ?? null,
+      tasks,
+      summary: deadline ? [...summary, `마감: ${deadline}`] : summary.length || branch === 'todo' ? summary : [firstLine],
+      linkKind: OpenAiHelper.text(answer.kind) || undefined,
+      needsBranchChoice: !context.chosenBranch && answer.confidence === 'low',
+      why: OpenAiHelper.text(answer.why) || undefined,
+      note: memo.trim(),
+      tasksSplitByLibrarian: branch === 'todo' && answer.completed === 'split',
+    };
+  }
+
+  /** 메모를 보낼 때 앞에서부터 이만큼만 (긴 메모 전체를 보내지 않으려고, 개인정보 안내와 같은 값) */
+  static readonly memoCharacterLimit = 2000;
 
   async summarize(title: string, lines: string[]): Promise<string[]> {
     const answer = await this.askForJson(

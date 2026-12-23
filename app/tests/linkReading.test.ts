@@ -26,6 +26,7 @@ class ScriptedLibrarian implements AiHelper {
   checkConnection = async () => undefined;
   summarize = async () => ['요약'];
   pickOne = async () => ({ key: '', why: '' });
+  analyzeMemo = async (): Promise<never> => Promise.reject(new AiHelperError('no-key'));
   async analyzeLink(link: string, _shelves: Shelf[], context: LinkContext = {}): Promise<ItemAnalysis> {
     this.contexts.push(context);
     const branch = context.chosenBranch ?? 'know';

@@ -13,6 +13,20 @@ export interface LinkContext {
 }
 
 /**
+ * 메모를 읽을 때 사서에게 함께 주는 것 (12/23, src/ai/memo-reading-skill.md 2절).
+ * 메모 본문은 사용자가 갈래나 꽂을 곳을 "사서가 정하기"로 두었을 때만 보냅니다 (12/23 기획자 결정).
+ */
+export interface MemoContext {
+  habits?: string[];
+  /** 사용자가 갈래를 직접 골랐으면 그 갈래 (사서는 그 갈래로 정리만) */
+  chosenBranch?: Branch;
+  /** 사용자가 꽂을 곳을 직접 골랐는가 (골랐으면 사서의 짐작 대신 그 서가를 씀) */
+  shelfChosen?: boolean;
+  /** 오늘 날짜: 연도 없는 날짜("12/30")를 읽으려고 */
+  today: string;
+}
+
+/**
  * AI 도움 경계. 키가 없으면 규칙(NoAiHelper처럼 isEnabled false), 키가 있으면 OpenAI(OpenAiHelper, 사용자 키로 브라우저에서 직접).
  * 다음에는 브라우저 안 모델 · 로컬 모델 · 서버가 대신 부르기로 갈아 끼울 수 있습니다.
  * 보내는 것은 제목 · 주소 · 짧은 요약과 서가 이름 목록뿐입니다 (01 8절). 키는 그 브라우저에만.
@@ -23,6 +37,8 @@ export interface AiHelper {
   checkConnection(): Promise<void>;
   /** 링크를 분석. 실패하면 AiHelperError를 던지고, 부르는 쪽은 규칙으로 이어 갑니다 */
   analyzeLink(link: string, shelves: Shelf[], context?: LinkContext): Promise<ItemAnalysis>;
+  /** 메모를 분석 (12/23). 실패하면 AiHelperError를 던지고, 부르는 쪽은 규칙으로 이어 갑니다 */
+  analyzeMemo(memo: string, shelves: Shelf[], context: MemoContext): Promise<ItemAnalysis>;
   /** 위키에 기록할 요약 3줄 */
   summarize(title: string, lines: string[]): Promise<string[]>;
   /** 사서에게 묻기: 후보 가운데 하나와 이유 */

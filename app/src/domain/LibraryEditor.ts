@@ -37,7 +37,7 @@ export class LibraryEditor {
       where: 'new',
       tasks: analysis.tasks.map((task) => ({ ...task })),
       summary: [...analysis.summary],
-      note: '',
+      note: analysis.note ?? '',
       addedAt: this.clock.today(),
       inWiki: false,
       unreadable: analysis.unreadable,
@@ -52,8 +52,9 @@ export class LibraryEditor {
   }
 
   /**
-   * 방출: 아직 서가에 들이지 않은 자료를 지웁니다 (되돌릴 수 없음).
-   * 도장 · 서가 단계는 그대로이고, 오늘 추천 · 넘긴 횟수에서도 뺍니다.
+   * 방출: 자료를 지웁니다 (되돌릴 수 없음). 새로운 도서의 자료도, 서가에 꽂힌 책도(12/23 V2) 방출할 수 있어요.
+   * 도장 · 서가 단계는 그대로이고(도장은 해냈던 기록), 서가 위키에 적힌 글도 그대로 둡니다(사용자의 글이라서).
+   * 오늘 추천 · 넘긴 횟수에서도 뺍니다.
    * 지운 기록을 removedItems에 남겨, 다른 기기에 남은 사본도 동기화 때 지워지게 합니다.
    */
   releaseItem(library: Library, itemId: string): Library {
@@ -163,7 +164,20 @@ export class LibraryEditor {
     return shelf && trimmedName ? this.replaceShelf(library, { ...shelf, name: trimmedName }) : library;
   }
 
-  /** 창고에 보관하기 / 다시 배치하기. 도장 · 단계 · 책은 그대로 */
+  /**
+   * 꽂힌 책 한 권을 창고에 치워 두기 / 서가에 다시 꽂기 (12/23 V2).
+   * 서가에 꽂힌 책만 치울 수 있어요(새로운 도서의 자료는 습득 · 해내기 · 방출 중 하나로 정함).
+   * 도장은 해냈던 기록이라 그대로 두고, 그 서가의 LV도 줄지 않습니다.
+   */
+  setBookStored(library: Library, itemId: string, stored: boolean): Library {
+    const item = LibraryLookup.findItem(library, itemId);
+    if (!item || item.where !== 'shelf') return library;
+    if (stored) return this.replaceItem(library, { ...item, storedAt: this.clock.today() });
+    const { storedAt: _wasStoredOn, ...backOnShelf } = item;
+    return this.replaceItem(library, backOnShelf);
+  }
+
+  /** 창고에 보관하기 / 다시 배치하기. 도장 · 단계 · 책은 그대로 (다시 배치할 빈 방이 있는지는 ShelfRooms가 봄) */
   setShelfStored(library: Library, shelfId: string, stored: boolean): Library {
     const shelf = LibraryLookup.findShelf(library, shelfId);
     return shelf ? this.replaceShelf(library, { ...shelf, stored }) : library;

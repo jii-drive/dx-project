@@ -62,7 +62,8 @@ export class MarkdownExporter {
     if (item.where === 'new') return `${SCREEN_TEXT.newBooks}/${fileName}`;
     const shelf = LibraryLookup.findShelf(library, item.shelfId);
     const folder = MarkdownExporter.safeFileName(shelf?.name ?? SCREEN_TEXT.unassignedShelf);
-    return shelf?.stored ? `창고/${folder}/${fileName}` : `${folder}/${fileName}`;
+    // 서가째 보관했거나 책 한 권만 창고에 치웠으면 창고/ 아래 그 서가 이름 폴더에 둡니다
+    return shelf?.stored || item.storedAt ? `창고/${folder}/${fileName}` : `${folder}/${fileName}`;
   }
 
   /** 소냐 폴더 전체. 같은 이름의 자료는 "이름 (2).md"처럼 나눠 서로 덮어쓰지 않게 합니다 */

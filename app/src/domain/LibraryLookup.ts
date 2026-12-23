@@ -18,9 +18,14 @@ export class LibraryLookup {
     return library.items.filter((item) => item.where === 'new');
   }
 
-  /** 서가에 꽂힌 자료 */
+  /** 서가에 꽂힌 자료 (창고에 치워 둔 책은 빼고) */
   static itemsOnShelf(library: Library, shelfId: string): Item[] {
-    return library.items.filter((item) => item.where === 'shelf' && item.shelfId === shelfId);
+    return library.items.filter((item) => item.where === 'shelf' && item.shelfId === shelfId && !item.storedAt);
+  }
+
+  /** 창고에 치워 둔 책 한 권들 (서가째 보관한 서가의 책은 여기에 들지 않음: 그 책은 서가와 함께 창고에 있음) */
+  static booksInStorage(library: Library): Item[] {
+    return library.items.filter((item) => item.where === 'shelf' && !!item.storedAt);
   }
 
   /** 같은 링크를 이미 맡겼는지 (http · www · 끝 슬래시는 무시하고 비교) */

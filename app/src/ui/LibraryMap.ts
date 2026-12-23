@@ -8,7 +8,7 @@ import { SHELF_THEMES, ThemedRoomPainter } from './ShelfThemes';
 
 export type { Point, Rect } from './MapLayout';
 
-/** 지도에서 누른 곳: 서가 방 · 빈 방("+", 새 서가 들이기 · 다시 배치) · 새로운 도서 방 · 소냐 폴더 방 · 사서 책상 · 오늘 추천 책상 */
+/** 지도에서 누른 곳: 서가 방 · 창고 문 · 빈 방("+", 새 서가 들이기 · 다시 배치) · 새로운 도서 방 · 소냐 폴더 방 · 사서 책상 · 오늘 추천 책상 */
 export type MapSpot =
   | { kind: 'shelf'; shelfId: string }
   | { kind: 'storage' }
@@ -36,7 +36,7 @@ export interface MapLabel {
 }
 
 /** 사서가 걸어갈 수 있는 곳 */
-export type WalkTarget = { kind: 'desk' } | { kind: 'newBooks' } | { kind: 'folder' } | { kind: 'shelf'; shelfId: string } | { kind: 'emptyRoom' };
+export type WalkTarget = { kind: 'desk' } | { kind: 'newBooks' } | { kind: 'folder' } | { kind: 'storage' } | { kind: 'shelf'; shelfId: string } | { kind: 'emptyRoom' };
 
 /** 그림 한 장 위에 칠하는 도구 (1칸 = 지도 1픽셀) */
 type Fill = (x: number, y: number, w: number, h: number, color: string) => void;
@@ -96,6 +96,7 @@ export class LibraryMap {
     if (target.kind === 'desk') return MapLayout.lobby;
     if (target.kind === 'newBooks') return this.layoutMaker.newBooksRoom;
     if (target.kind === 'folder') return MapLayout.folderRoom;
+    if (target.kind === 'storage') return MapLayout.storageDoor;
     const layout = this.layout(library);
     if (target.kind === 'emptyRoom') return layout.plusTiles[0] ?? null;
     return layout.rooms.get(target.shelfId) ?? null;
@@ -106,6 +107,7 @@ export class LibraryMap {
     if (target.kind === 'desk') return [];
     if (target.kind === 'newBooks') return this.layoutMaker.routeToNewBooks();
     if (target.kind === 'folder') return MapLayout.routeToFolder();
+    if (target.kind === 'storage') return MapLayout.routeToStorageDoor();
     const room = this.roomOf(library, target);
     if (!room) return [];
     if (target.kind === 'emptyRoom') return this.layoutMaker.routeToPlusTile(room);
@@ -120,6 +122,7 @@ export class LibraryMap {
     if (layout.plusTiles.some((tile) => contains(tile, 3))) return { kind: 'emptyRoom' };
     if (contains(this.layoutMaker.newBooksRoom)) return { kind: 'newBooks' };
     if (contains(MapLayout.folderRoom)) return { kind: 'folder' };
+    if (contains(MapLayout.storageDoor, 2)) return { kind: 'storage' };
     const lobby = MapLayout.lobby;
     if (contains(lobby)) {
       // 로비 왼쪽 아래 책상 = 오늘 추천, 나머지(사서 책상 둘레) = 사서에게 맡기기
@@ -298,6 +301,23 @@ export class LibraryMap {
     p.chair(r.x + 10, r.y + r.h - 20);
     p.chair(r.x + 30, r.y + r.h - 20);
     p.plant(r.x + r.w - 11, r.y + r.h - 12);
+    this.paintStorageDoor(p, library);
+  }
+
+  /** 창고 문 (12/23 V2). 창고에 무언가 있으면 문 옆에 상자가 쌓이고 문틈으로 불빛이 새어 나옴 */
+  private paintStorageDoor(p: Furniture, library: Library) {
+    const d = MapLayout.storageDoor;
+    p.fill(d.x, d.y, d.w, d.h, '#2a1a0e'); // 문틀
+    p.fill(d.x + 2, d.y + 2, d.w - 4, d.h - 2, '#7a4f2c'); // 문짝
+    p.fill(d.x + 3, d.y + 3, d.w - 6, 5, '#8d5f38');
+    p.fill(d.x + 3, d.y + 10, d.w - 6, 6, '#8d5f38');
+    p.fill(d.x + d.w - 5, d.y + 9, 2, 2, '#d49b35'); // 손잡이
+    const somethingStored = library.shelves.some((shelf) => shelf.stored) || LibraryLookup.booksInStorage(library).length > 0;
+    if (!somethingStored) return;
+    p.fill(d.x + 2, d.y + d.h - 1, d.w - 4, 1, '#e8c37a'); // 문틈 불빛
+    p.fill(d.x + d.w + 2, d.y + d.h - 7, 8, 7, '#a8743f'); // 상자
+    p.fill(d.x + d.w + 2, d.y + d.h - 4, 8, 1, '#6b4423');
+    p.fill(d.x + d.w + 4, d.y + d.h - 12, 6, 5, '#c08a50');
   }
 
   private paintNewBooksRoom(p: Furniture, library: Library) {
@@ -382,6 +402,12 @@ export class LibraryMap {
       { key: 'newBooks', x: n.x + n.w / 2, y: n.y + n.h - 10, name: SCREEN_TEXT.newBooks, detail: String(LibraryLookup.itemsWaitingInNewBooks(library).length), tone: 'newBooks' },
       { key: 'folder', x: f.x + f.w / 2, y: f.y + f.h - 10, name: SCREEN_TEXT.soniaFolder, tone: 'core' },
     );
+    // 창고 문 이름표: 무언가 보관했을 때만 (빈 창고는 문만 보여 로비가 덜 붐비게)
+    const storedCount = library.shelves.filter((shelf) => shelf.stored).length + LibraryLookup.booksInStorage(library).length;
+    if (storedCount) {
+      const d = MapLayout.storageDoor;
+      labels.push({ key: 'storage', x: d.x + d.w / 2, y: d.y + d.h + 3, name: '창고', detail: String(storedCount), tone: 'core' });
+    }
     return labels;
   }
 }

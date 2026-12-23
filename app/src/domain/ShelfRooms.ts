@@ -1,5 +1,5 @@
 import { SHELF_KINDS, SHELF_KINDS_TO_OFFER, type SoniaSettings } from '../config';
-import { EditRefusedError } from './LibraryEditor';
+import { EditRefusedError, type LibraryEditor } from './LibraryEditor';
 import type { LibraryFactory } from './LibraryFactory';
 import type { Library } from './model';
 
@@ -48,6 +48,17 @@ export class ShelfRooms {
     return SHELF_KINDS_TO_OFFER
       .map((kind) => ({ kind, alreadyHave: have.has(kind) }))
       .sort((a, b) => Number(a.alreadyHave) - Number(b.alreadyHave));
+  }
+
+  /**
+   * 창고의 서가를 다시 배치합니다. 서가가 방 하나를 차지하므로 빈 방이 있어야 해요 (없으면 거절).
+   * 실제로 바꾸는 일은 LibraryEditor가 하고(고친 시각 찍기), 여기서는 방이 남았는지만 지킵니다.
+   */
+  bringShelfBack(library: Library, shelfId: string, editor: LibraryEditor): Library {
+    const shelf = library.shelves.find((candidate) => candidate.id === shelfId);
+    if (!shelf?.stored) return library;
+    if (!this.hasEmptyRoom(library)) throw new EditRefusedError('빈 방이 없어요. 다른 서가를 창고에 보관하면 그 방에 다시 배치할 수 있어요');
+    return editor.setShelfStored(library, shelfId, false);
   }
 
   /** 빈 방에 새 서가를 들입니다. 빈 방이 없으면 거절 (V2: 창고에 보관한 서가는 방을 비우므로 그 자리에 들일 수 있음) */

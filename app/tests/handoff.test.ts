@@ -52,10 +52,10 @@ describe('HandOffService: 소냐에게 맡기기', () => {
     expect(keepStored.item.shelfId).toBe(cook);
   });
 
-  it('메모는 갈래 · 서가를 직접 정할 수 있다', () => {
+  it('메모는 갈래 · 서가를 직접 정할 수 있다', async () => {
     const world = new TestLibrary();
     const study = world.shelfIdOf('study');
-    const outcome = world.services.handOff.handOffMemo(world.library, '그냥 생각난 것', { branch: 'todo', shelfId: study });
+    const outcome = await world.services.handOff.handOffMemo(world.library, '그냥 생각난 것', { branch: 'todo', shelfId: study });
     expect(outcome.kind === 'placed' && outcome.item.branch).toBe('todo');
     expect(outcome.kind === 'placed' && outcome.item.shelfId).toBe(study);
   });

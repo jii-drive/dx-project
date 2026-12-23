@@ -98,6 +98,11 @@ export class GrowthKeeper {
     return days.sort().at(-1)!;
   }
 
+  /** 그 서가가 조용했던 날 수 (불 꺼진 서가를 누르면 사서가 "n일째 조용해서"라고 말할 때 씀) */
+  daysSinceShelfActive(library: Library, shelfId: string): number {
+    return DateMath.daysBetween(this.lastActiveDay(library, shelfId), this.clock.today());
+  }
+
   /** 불이 켜져 있는가 (자료 하나를 맡기거나 할 일 하나를 해내면 다시 켜짐) */
   isShelfLit(library: Library, shelfId: string): boolean {
     return DateMath.daysBetween(this.lastActiveDay(library, shelfId), this.clock.today()) < this.settings.daysUntilLightsOff;

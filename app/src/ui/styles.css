@@ -58,6 +58,21 @@ body { margin: 0; background: var(--bg); color: var(--lite); font: var(--t-body)
 .li { display: flex; gap: 10px; align-items: center; width: 100%; text-align: left; background: #fff; color: var(--ink); border: 2px solid var(--ink); padding: 8px 10px; font: var(--t-body) var(--ui); cursor: pointer; }
 .li .t { flex: 1; }
 .li small { display: block; font-size: var(--t-cap); color: var(--sub); }
+/* 서가 창의 꽂힌 책: 누르면 그 자리에서 펼쳐짐 (12/23) */
+.bookrow .chev { font-size: 10px; color: var(--sub); }
+.bookrow.open .li { border-bottom-width: 1px; background: var(--acc-soft); }
+.bookrow .peek { background: #fff; border: 2px solid var(--ink); border-top: 0; padding: 8px 12px 10px; font-size: var(--t-body); }
+.bookrow .peek ul { margin: 4px 0 6px; padding-left: 18px; }
+.bookrow .peek .peek-tasks { list-style: none; padding-left: 2px; }
+.bookrow .peek .peek-tasks li.done { color: var(--sub); text-decoration: line-through; }
+.bookrow .peek .actions { margin-top: 6px; }
+/* 서가 위키 보기: 덩어리마다 나누고, [[링크]]는 책으로 가는 단추 (12/23) */
+.wiki .wsec { padding: 6px 8px; margin: 0 -8px 6px; border-left: 3px solid transparent; transition: background .3s; }
+.wiki .wsec.focus { background: var(--acc-soft); border-left-color: var(--acc); }
+.wiki .wsec h4 { margin: 0 0 2px; font: 700 var(--t-body) var(--ui); }
+.wiki .wsec ul { margin: 0 0 2px; padding-left: 18px; white-space: normal; }
+.wiki .wlink { background: none; border: 0; padding: 0; color: var(--pri); font: var(--t-cap) var(--ui); cursor: pointer; text-decoration: underline; }
+.wiki .wlink.off { color: var(--sub); text-decoration: none; cursor: default; }
 .sec { font-size: var(--t-cap); color: var(--sub); margin: 12px 0 6px; letter-spacing: .02em; }
 .tasks { display: grid; gap: 6px; margin: 8px 0; }
 .task { display: flex; gap: 8px; align-items: center; background: #fff; border: 2px solid var(--ink); padding: 6px 10px; }

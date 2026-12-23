@@ -43,7 +43,8 @@ export function StampCard({ lib }: { lib: Library }) {
   return (
     <section class="panel paper">
       <h3>
-        대출 카드 · 도장판{cardNumber > 1 ? ` ${cardNumber}번째 종이` : ''} <span class="sk">STAMPS: {stamps.length}</span>
+        {/* 제목은 짧게: 도장 10개마다 새 카드 (12/23 기획자 요청, 첫 카드부터 번호를 보여 줌) */}
+        대출 이력 · {cardNumber}번째 카드 <span class="sk">STAMPS: {stamps.length}</span>
       </h3>
       <div class="sel" role="group" aria-label="서가 고르기">
         {lib.shelves.map((s) => (

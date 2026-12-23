@@ -98,6 +98,12 @@ export interface Item {
   linkKind?: string;
   branchCheck?: 'ask' | 'user';
   readFrom?: ReadFrom;
+  /**
+   * 꽂힌 책 한 권을 창고에 치워 둔 날 (12/23 V2 더함, 기획자 결정). 비어 있으면 서가에 꽂혀 있음.
+   * 서가째 보관(Shelf.stored)과 따로, 덜 볼 책 한 권만 치울 때 씁니다. 지우지 않고 소냐 폴더의 창고/ 에 두며
+   * 도장 · LV은 그대로입니다. 고르지 않아도 되는 칸이라 스키마 버전은 올리지 않습니다.
+   */
+  storedAt?: Day;
   updatedAt: Timestamp;
 }
 

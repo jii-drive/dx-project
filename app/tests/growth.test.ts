@@ -64,9 +64,9 @@ describe('GrowthKeeper: 도장과 서가 단계', () => {
     const world = new TestLibrary('2026-12-01');
     const { growth } = world.services;
     const work = world.shelfIdOf('work');
-    world.device.clock.day = '2026-12-10';
+    world.device.clock.day = '2026-12-07'; // 6일 뒤: 아직 켜짐 (설정 7일, 12/23 V2)
     expect(growth.isShelfLit(world.library, work)).toBe(true);
-    world.device.clock.day = '2026-12-20';
+    world.device.clock.day = '2026-12-08';
     expect(growth.isShelfLit(world.library, work)).toBe(false);
     const memo = world.addTodoMemo('이력서 고치기');
     const result = growth.completeTask(world.library, memo.id, 0);

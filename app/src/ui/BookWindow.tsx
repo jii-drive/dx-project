@@ -1,6 +1,7 @@
 import { useState } from 'preact/hooks';
 import { DateMath } from '../domain/DateMath';
 import { LibraryLookup } from '../domain/LibraryLookup';
+import { ShelfWiki } from '../domain/ShelfWiki';
 import { WhenToDo } from '../domain/WhenToDo';
 import type { Library } from '../domain/model';
 import { KoreanText } from './KoreanText';
@@ -10,6 +11,11 @@ export interface BookHandlers {
   check: (itemId: string, i: number) => void;
   absorb: (itemId: string) => void;
   release: (itemId: string) => void;
+  /** 꽂힌 책을 창고로 · 창고에서 다시 꽂기 (12/23 V2) */
+  store: (itemId: string) => void;
+  bringBack: (itemId: string) => void;
+  /** 위키에 기록한 책: 서가 위키에서 그 덩어리 보기 (12/23) */
+  showInWiki: (itemId: string) => void;
   move: (itemId: string, shelfId: string | null) => void;
   /** 고친 할 일을 저장. 막히면 이유를 돌려줌 */
   editTasks: (itemId: string, texts: string[]) => Promise<string | null>;
@@ -30,6 +36,7 @@ export function BookWindow({ lib, id, h, onClose }: { lib: Library; id: string; 
   if (!it) return null;
   const done = it.tasks.filter((t) => t.done).length;
   const shelved = it.where === 'shelf';
+  const wikiLines = it.inWiki ? ShelfWiki.sectionFor(LibraryLookup.findShelf(lib, it.shelfId)?.wiki ?? '', it)?.lines ?? [] : [];
   const open = lib.shelves.filter((s) => !s.stored || s.id === it.shelfId);
   // 갈래는 아직 새로운 도서에 있고 해낸 할 일이 없는 링크만 바꿈 (해낸 일은 줄이지 않음, HandOffService.chooseBranch)
   const canSwitchBranch = it.type === 'link' && !shelved && done === 0;
@@ -134,6 +141,9 @@ export function BookWindow({ lib, id, h, onClose }: { lib: Library; id: string; 
         </>
       )}
 
+      {/* 메모 읽기 (12/23): 사서가 정리한 할 일 메모는 원문도 보여 줌 (지식은 아래 요약 칸에 "내 메모"가 있음) */}
+      {it.branch === 'todo' && it.type === 'memo' && it.note && <p class="cap">내 메모: {it.note}</p>}
+
       {it.branch === 'know' && (
         <>
           <div class="sec">
@@ -142,6 +152,12 @@ export function BookWindow({ lib, id, h, onClose }: { lib: Library; id: string; 
           </div>
           {it.summary.length ? (
             <ul>{it.summary.map((l) => <li>{l}</li>)}</ul>
+          ) : wikiLines.length ? (
+            // 요약은 비었지만 위키에 기록할 때 사서가 요약해 둔 줄이 있으면 그걸 보여 줌 (12/23)
+            <>
+              <p class="cap">위키에 적힌 요약</p>
+              <ul>{wikiLines.map((l) => <li>{l}</li>)}</ul>
+            </>
           ) : (
             <p class="cap">{it.ruleOnly ? 'AI 도움이 꺼져 있어 요약을 비워 두었어요. 원문을 보고 판단해 주세요.' : '요약할 내용을 찾지 못했어요. 원문을 보고 판단해 주세요.'}</p>
           )}
@@ -153,7 +169,20 @@ export function BookWindow({ lib, id, h, onClose }: { lib: Library; id: string; 
 
       <div class="actions">
         {shelved ? (
-          <button class="btn pri" disabled={it.inWiki} onClick={() => h.toWiki(it.id)}>{it.inWiki ? '위키에 기록했어요' : '위키에 기록'}</button>
+          <>
+            {/* 꽂힌 책도 방출 · 창고 보관 가능 (12/23 V2 기획자 결정). 도장 · LV은 줄지 않음 */}
+            <button class="btn" onClick={() => h.release(it.id)}>방출하기</button>
+            {it.storedAt ? (
+              <button class="btn" onClick={() => h.bringBack(it.id)}>서가에 다시 꽂기</button>
+            ) : (
+              <button class="btn" onClick={() => h.store(it.id)}>창고에 보관하기</button>
+            )}
+            {it.inWiki ? (
+              <button class="btn pri" onClick={() => h.showInWiki(it.id)}>위키에서 보기</button>
+            ) : (
+              <button class="btn pri" onClick={() => h.toWiki(it.id)}>위키에 기록</button>
+            )}
+          </>
         ) : (
           <>
             <button class="btn" onClick={() => h.release(it.id)}>방출하기</button>

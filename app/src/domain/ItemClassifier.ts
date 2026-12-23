@@ -17,6 +17,10 @@ export interface ItemAnalysis {
   needsBranchChoice?: boolean;
   readFrom?: ReadFrom;
   why?: string;
+  /** 메모 읽기 (12/23): 사서가 정리했을 때 사용자의 원문을 "내 메모"로 남겨 둠 (사서가 말을 다듬어도 원문은 잃지 않게) */
+  note?: string;
+  /** 메모 읽기: 할 일 하나를 사서가 단계로 나눠 보완했는가 */
+  tasksSplitByLibrarian?: boolean;
 }
 
 /** 메모를 맡길 때 사용자가 직접 고른 것 (고르지 않으면 사서가 정함) */

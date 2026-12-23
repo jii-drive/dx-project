@@ -3,7 +3,7 @@ import type { ItemAnalysis, ItemClassifier, MemoChoices } from '../domain/ItemCl
 import type { LibraryEditor } from '../domain/LibraryEditor';
 import { LibraryLookup } from '../domain/LibraryLookup';
 import { BranchHabits } from '../domain/BranchHabits';
-import type { Branch, Item, Library } from '../domain/model';
+import type { Branch, Clock, Item, Library } from '../domain/model';
 import { AiHelperError, type AiHelper } from '../ports/AiHelper';
 import { NoPageReader, type PageReader } from '../ports/PageReader';
 
@@ -48,7 +48,13 @@ export class HandOffService {
     /** 링크 페이지 읽기 (12/23). AI 도움이 켜져 있을 때만 읽습니다 (링크 주소가 소냐 중계로 가므로) */
     private readonly pageReader: PageReader = new NoPageReader(),
     private readonly habits: BranchHabits = new BranchHabits(2),
+    /** 오늘 날짜: 메모의 "12/30"처럼 연도 없는 날짜를 사서가 읽을 때 줌 (12/23 메모 읽기) */
+    private readonly clock: Pick<Clock, 'today'> = { today: () => new Date().toISOString().slice(0, 10) },
   ) {}
+
+  private today(): string {
+    return this.clock.today();
+  }
 
   /** 링크 칸의 글을 판단: 여러 줄이면 이사하기(여러 링크), 링크가 하나도 없으면 "링크 아님" */
   understandLinkBox(text: string): LinkBoxInput {
@@ -65,8 +71,33 @@ export class HandOffService {
     return this.placeUnlessShelfIsStored(library, analysis, aiNote, aiError);
   }
 
-  handOffMemo(library: Library, text: string, choices: MemoChoices = {}): HandOffOutcome {
-    return this.placeUnlessShelfIsStored(library, this.classifier.analyzeMemo(text, library.shelves, choices), null);
+  /**
+   * 메모 맡기기 (12/23 메모 읽기, src/ai/memo-reading-skill.md).
+   * - 갈래나 꽂을 곳을 "사서가 정하기"로 두었고 AI 도움이 켜져 있으면: 사서가 메모를 읽고 갈래 · 서가를 정하며,
+   *   할 일이면 큰 할 일을 단계로 나눠 보완하고, 지식이면 다듬어 요약합니다. 원문은 "내 메모"로 남김. 헷갈리면 링크처럼 한 번 묻기
+   * - 사용자가 둘 다 직접 골랐으면: 메모를 보내지 않고 규칙대로 (사용자가 이미 정했으니 사서가 다시 정할 일이 없음)
+   * - AI가 꺼져 있거나 실패하면: 규칙대로 (키 없이도 핵심 흐름은 됨)
+   * 사용자가 직접 고른 갈래 · 서가는 사서의 짐작보다 늘 앞섭니다.
+   */
+  async handOffMemo(library: Library, text: string, choices: MemoChoices = {}): Promise<HandOffOutcome> {
+    const librarianDecides = choices.branch === undefined || choices.shelfId === undefined;
+    const byRules = () => this.classifier.analyzeMemo(text, library.shelves, choices);
+    if (!librarianDecides) return this.placeUnlessShelfIsStored(library, byRules(), null);
+    if (!this.aiHelper.isEnabled) return this.placeUnlessShelfIsStored(library, byRules(), 'off');
+    try {
+      const habits = this.habits.describeFor(library);
+      const context = { habits, chosenBranch: choices.branch, shelfChosen: choices.shelfId !== undefined, today: this.today() };
+      let analysis = await this.aiHelper.analyzeMemo(text, library.shelves, context);
+      // 같은 종류를 같은 갈래로 여러 번 골랐으면 묻지 않고 그 갈래로 (링크 읽기와 같은 습관 규칙)
+      const settled = choices.branch ? undefined : this.habits.settledBranchFor(library, analysis.linkKind);
+      if (settled && settled !== analysis.branch) analysis = await this.aiHelper.analyzeMemo(text, library.shelves, { ...context, chosenBranch: settled });
+      if (settled) analysis = { ...analysis, needsBranchChoice: false };
+      if (choices.shelfId !== undefined) analysis = { ...analysis, shelfId: choices.shelfId };
+      return this.placeUnlessShelfIsStored(library, analysis, null);
+    } catch (error) {
+      const aiError = error instanceof AiHelperError ? error : new AiHelperError('network');
+      return this.placeUnlessShelfIsStored(library, byRules(), 'failed', aiError);
+    }
   }
 
   /** 이사하기: 여러 링크를 한꺼번에. 창고 서가의 자료는 다시 배치하지 않고 새로운 도서에만 둠 */
@@ -116,10 +147,14 @@ export class HandOffService {
     if (!item || item.where !== 'new' || item.tasks.some((task) => task.done)) return null;
     let rewritten: Item = { ...item, branch, branchCheck: 'user' };
     let aiFailed = true;
-    if (item.src && this.aiHelper.isEnabled) {
+    // 다시 읽을 재료: 링크는 페이지, 메모는 남겨 둔 원문("내 메모", 12/23 메모 읽기)
+    const memoText = item.type === 'memo' ? item.note.trim() : '';
+    if ((item.src || memoText) && this.aiHelper.isEnabled) {
       try {
-        const page = await this.pageReader.read(item.src);
-        const analysis = await this.aiHelper.analyzeLink(item.src, library.shelves, { page, habits: this.habits.describeFor(library), chosenBranch: branch });
+        const habits = this.habits.describeFor(library);
+        const analysis = item.src
+          ? await this.aiHelper.analyzeLink(item.src, library.shelves, { page: await this.pageReader.read(item.src), habits, chosenBranch: branch })
+          : await this.aiHelper.analyzeMemo(memoText, library.shelves, { habits, chosenBranch: branch, shelfChosen: !!item.shelfId, today: this.today() });
         rewritten = {
           ...rewritten,
           tasks: analysis.tasks.map((task) => ({ ...task })),

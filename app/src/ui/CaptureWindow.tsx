@@ -20,7 +20,7 @@ export function CaptureWindow({
   onSubmit: (s: CaptureSubmit) => void;
   onClose: () => void;
 }) {
-  const { handOff } = useSonia();
+  const { handOff, ai } = useSonia();
   const [tab, setTab] = useState<'link' | 'memo'>(initial?.tab ?? 'link');
   const [link, setLink] = useState(initial?.tab === 'link' ? initial.text : '');
   const [memo, setMemo] = useState(initial?.tab === 'memo' ? initial.text : '');
@@ -79,7 +79,12 @@ export function CaptureWindow({
               <div class={`field ${err ? 'bad' : ''}`}>
                 <label for="cap-memo">메모</label>
                 <textarea id="cap-memo" ref={first} rows={5} value={memo} placeholder={'- 이력서 고치기\n- 포트폴리오 첫 장 다시 쓰기'} onInput={(e) => (setMemo(e.currentTarget.value), setErr(null))} />
-                <small>여러 줄 할 일은 줄마다 할 일 하나가 돼요.</small>
+                <small>
+                  {/* 메모 읽기 (12/23 기획자 결정): 사서가 정하기 + AI 도움일 때만 메모 본문이 AI로 감. 그 사실을 맡기기 전에 알림 */}
+                  {ai.isEnabled && (!branch || !shelfId)
+                    ? '"사서가 정하기"로 두면 사서가 메모(앞 2,000자)를 AI로 읽고 갈래 · 서가를 정해요. 큰 할 일은 단계로 나눠 보완하고, 원문은 내 메모에 남겨요.'
+                    : '여러 줄 할 일은 줄마다 할 일 하나가 돼요.'}
+                </small>
               </div>
               <div class="row2">
                 <label class="field">

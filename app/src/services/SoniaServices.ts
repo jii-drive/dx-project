@@ -80,7 +80,7 @@ export class SoniaServices {
     this.merger = new LibraryMerger();
     this.ai = parts.aiHelper;
     this.aiKeys = parts.aiKeys ?? new MemoryAiKeyStore();
-    this.handOff = new HandOffService(this.classifier, this.editor, this.recommender, parts.aiHelper, parts.pageReader, new BranchHabits(this.settings.branchChoicesBeforeNotAsking));
+    this.handOff = new HandOffService(this.classifier, this.editor, this.recommender, parts.aiHelper, parts.pageReader, new BranchHabits(this.settings.branchChoicesBeforeNotAsking), parts.clock);
     this.keeper = new LibraryKeeper(parts.storage);
     this.sync = new LibrarySync({
       keeper: this.keeper,

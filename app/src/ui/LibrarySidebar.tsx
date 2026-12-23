@@ -1,6 +1,7 @@
 import { SCREEN_TEXT, SHELF_KINDS } from '../config';
 import { DateMath } from '../domain/DateMath';
 import { LibraryActivity } from '../domain/LibraryActivity';
+import { LibraryLookup } from '../domain/LibraryLookup';
 import type { Library } from '../domain/model';
 import { useSonia } from './SoniaContext';
 
@@ -26,6 +27,9 @@ export function LibrarySidebar({ lib, h }: { lib: Library; h: SidebarHandlers })
   const newBooks = lib.items.filter((item) => item.where === 'new');
   const placedShelves = lib.shelves.filter((shelf) => !shelf.stored);
   const storedShelves = lib.shelves.filter((shelf) => shelf.stored);
+  // 책 한 권씩 치워 둔 것도 창고에 있음 (12/23 V2)
+  const storedBooks = LibraryLookup.booksInStorage(lib);
+  const storageNote = [storedShelves.map((shelf) => shelf.name).join(', '), storedBooks.length ? `책 ${storedBooks.length}권` : ''].filter(Boolean).join(' · ');
   // 목록이 따로 스크롤되므로 최근 기록을 넉넉히 보여 줌
   const lines = activity.recentLines(lib, 30);
 
@@ -61,14 +65,14 @@ export function LibrarySidebar({ lib, h }: { lib: Library; h: SidebarHandlers })
           </button></li>
         );
       })}
-      {storedShelves.length > 0 && (
+      {(storedShelves.length > 0 || storedBooks.length > 0) && (
         <li><button class="room" onClick={h.openStorage}>
           <i class="d" style={{ background: '#3a3040' }} />
           <span class="n">
             창고
-            <small>{storedShelves.map((shelf) => shelf.name).join(', ')} 보관 중</small>
+            <small>{storageNote} 보관 중</small>
           </span>
-          <span class="c">{storedShelves.length}</span>
+          <span class="c">{storedShelves.length + storedBooks.length}</span>
         </button></li>
       )}
       {shelfRooms.hasEmptyRoom(lib) && (
