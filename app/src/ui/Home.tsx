@@ -819,7 +819,7 @@ export function Home({ library, saveLibrary }: { library: Library; saveLibrary: 
           <button class="btn" onClick={() => setOpenWindow({ kind: 'newBooks' })}>
             {SCREEN_TEXT.newBooks} ({itemsInNewBooks})
           </button>
-          <button class="btn" onClick={() => setOpenWindow({ kind: 'folder' })}>{SCREEN_TEXT.soniaFolder}</button>
+          <button class="btn" onClick={() => setOpenWindow({ kind: 'folder' })}>{KoreanText.folderNameOf(library)}</button>
           <AccountButton onOpen={() => setOpenWindow({ kind: 'account' })} />
           <button class="btn pri" onClick={openCapture}>{SCREEN_TEXT.handOffButton}</button>
         </nav>
@@ -867,14 +867,14 @@ export function Home({ library, saveLibrary }: { library: Library; saveLibrary: 
       <section class="desk">
         <section class="panel paper" id="today-recs">
           <h3>
-            오늘 추천 <span class="sk">NEW BOOKS: {itemsInNewBooks}</span>
+            {SCREEN_TEXT.todayPicks} <span class="sk">NEW: {itemsInNewBooks}</span>
           </h3>
           <div class="intro">
             <SoniaPortrait />
             <p>
               {itemsInNewBooks
                 ? `"${SCREEN_TEXT.newBooks} ${itemsInNewBooks}권 중에서 오늘 해 볼 만한 것을 ${picks.length}개만 골라 왔어요. 할 일은 체크하면 해낸 거고, 지식은 펼쳐서 습득하거나 방출할 수 있어요."`
-                : `"${SCREEN_TEXT.newBooks}가 비어 있어요. 링크나 메모를 맡겨 주시면 오늘 해 볼 만한 걸 골라 올게요."`}
+                : `"${SCREEN_TEXT.newBooks}가 없어요. 링크나 메모를 언제든 맡겨 주세요."`}
             </p>
           </div>
           {picks.length > 0 ? (
@@ -897,8 +897,8 @@ export function Home({ library, saveLibrary }: { library: Library; saveLibrary: 
             </div>
           ) : (
             <div class="state">
-              <b>{library.items.length ? '새로운 도서가 비었어요' : SCREEN_TEXT.emptyLibraryTitle}</b>
-              <p>{library.items.length ? '맡긴 자료를 모두 해내거나 습득했어요. 새 링크를 맡기면 사서가 다시 골라 올게요.' : SCREEN_TEXT.emptyLibraryBody}</p>
+              <b>{library.items.length ? '새로운 도서가 없어요!' : SCREEN_TEXT.emptyLibraryTitle}</b>
+              <p>{library.items.length ? `자료를 모두 확인했어요. 새 링크나 메모를 ${library.librarianName}에게 맡겨 주시면 정리를 도와드릴게요.` : SCREEN_TEXT.emptyLibraryBody}</p>
               <button class="btn pri" onClick={openCapture}>{SCREEN_TEXT.handOffButton}</button>
             </div>
           )}

@@ -63,9 +63,11 @@ export const SCREEN_TEXT = {
   branchNames: { todo: '할 일', know: '지식' },
   emptyLibraryTitle: '아직 맡긴 자료가 없어요',
   emptyLibraryBody: '저장만 해 두고 잊은 링크가 있다면 첫 책으로 맡겨 보세요. 오늘 해 볼 만한 걸 골라 드릴게요.',
-  handOffButton: '＋ 소냐에게 맡기기',
+  handOffButton: '＋ 맡기기',
   newBooks: '새로운 도서',
+  /** 폴더 이름: 화면에서는 "{도서관 이름} 폴더"로 보여 줌 (12/23). 도서관 이름이 없을 때만 이 이름 */
   soniaFolder: '소냐 폴더',
+  todayPicks: '오늘의 추천',
   unassignedShelf: '서가 미정',
   notChrome: 'PC 크롬에서 열어 주세요. 링크 끌어 놓기와 폴더 저장이 크롬에서 동작해요.',
 } as const;

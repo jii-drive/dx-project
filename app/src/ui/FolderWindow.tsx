@@ -1,4 +1,5 @@
 import { useMemo, useState } from 'preact/hooks';
+import { KoreanText } from './KoreanText';
 import { SCREEN_TEXT } from '../config';
 import { DateMath } from '../domain/DateMath';
 import type { Library } from '../domain/model';
@@ -54,7 +55,7 @@ export function FolderWindow({ lib, h, onClose }: { lib: Library; h: FolderHandl
   const order = [...groups.keys()].sort((a, b) => (a === SCREEN_TEXT.newBooks ? -1 : b === SCREEN_TEXT.newBooks ? 1 : a === '창고' ? 1 : b === '창고' ? -1 : a.localeCompare(b, 'ko')));
 
   return (
-    <Win title={`${SCREEN_TEXT.soniaFolder} — 파일 ${files.length}개`} onClose={() => leaveThen(onClose)} wide="folder">
+    <Win title={`${KoreanText.folderNameOf(lib)} — 파일 ${files.length}개`} onClose={() => leaveThen(onClose)} wide="folder">
       <div class="meta">
         <span>{lib.lastBackupAt ? `마지막 내보내기 ${DateMath.shortLabel(lib.lastBackupAt)}` : '아직 내보낸 적 없어요'}</span>
         <span>

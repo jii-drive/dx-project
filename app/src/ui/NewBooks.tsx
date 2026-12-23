@@ -18,7 +18,7 @@ export function NewBooks({ lib, h, onCapture, onClose }: { lib: Library; h: RecH
     <Win title={`${SCREEN_TEXT.newBooks} — ${all.length}권`} onClose={onClose} wide>
       {lib.recommendations.picks.length > 0 && (
         <>
-          <div class="sec">오늘 추천</div>
+          <div class="sec">{SCREEN_TEXT.todayPicks}</div>
           <div class="recs">
             {lib.recommendations.picks.map((k) => (
               <RecCard key={k} lib={lib} k={k} h={h} />
@@ -35,7 +35,7 @@ export function NewBooks({ lib, h, onCapture, onClose }: { lib: Library; h: RecH
       </div>
       {!all.length ? (
         <div class="state">
-          <b>새로운 도서가 비었어요</b>
+          <b>새로운 도서가 없어요!</b>
           <p>새 링크를 맡기면 사서가 읽고 여기에 꽂아 둘게요.</p>
           <button class="btn pri" onClick={onCapture}>{SCREEN_TEXT.handOffButton}</button>
         </div>

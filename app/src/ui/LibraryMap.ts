@@ -1,4 +1,5 @@
 import { SCREEN_TEXT, SHELF_KINDS } from '../config';
+import { KoreanText } from './KoreanText';
 import type { GrowthKeeper } from '../domain/GrowthKeeper';
 import { LibraryLookup } from '../domain/LibraryLookup';
 import type { Library, Shelf } from '../domain/model';
@@ -398,9 +399,9 @@ export class LibraryMap {
     const f = MapLayout.folderRoom;
     labels.push(
       { key: 'librarian', x: MapLayout.desk[0], y: MapLayout.desk[1] + 4, name: `사서 ${library.librarianName}`, tone: 'librarian' },
-      { key: 'recommend', x: lobby.x + 24, y: lobby.y + lobby.h - 8, name: '오늘 추천', detail: String(library.recommendations.picks.length), tone: 'recommend' },
+      { key: 'recommend', x: lobby.x + 24, y: lobby.y + lobby.h - 8, name: SCREEN_TEXT.todayPicks, detail: String(library.recommendations.picks.length), tone: 'recommend' },
       { key: 'newBooks', x: n.x + n.w / 2, y: n.y + n.h - 10, name: SCREEN_TEXT.newBooks, detail: String(LibraryLookup.itemsWaitingInNewBooks(library).length), tone: 'newBooks' },
-      { key: 'folder', x: f.x + f.w / 2, y: f.y + f.h - 10, name: SCREEN_TEXT.soniaFolder, tone: 'core' },
+      { key: 'folder', x: f.x + f.w / 2, y: f.y + f.h - 10, name: KoreanText.folderNameOf(library), tone: 'core' },
     );
     // 창고 문 이름표: 무언가 보관했을 때만 (빈 창고는 문만 보여 로비가 덜 붐비게)
     const storedCount = library.shelves.filter((shelf) => shelf.stored).length + LibraryLookup.booksInStorage(library).length;

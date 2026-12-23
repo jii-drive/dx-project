@@ -28,6 +28,11 @@ export class KoreanText {
     return shelf ? KoreanText.shelfTagFromName(shelf.name) : SCREEN_TEXT.unassignedShelf;
   }
 
+  /** 폴더 이름: "{도서관 이름} 폴더" (12/23 기획자 요청). 도서관 이름이 비면 설정의 기본 이름 */
+  static folderNameOf(library: Library): string {
+    return library.libName.trim() ? `${library.libName.trim()} 폴더` : SCREEN_TEXT.soniaFolder;
+  }
+
   static branchNameOf(item: Item): string {
     return SCREEN_TEXT.branchNames[item.branch];
   }
