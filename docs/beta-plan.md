@@ -83,7 +83,7 @@ app/
 
 - Supabase 프로젝트 만들기(서울) → `app/supabase/README.md` 순서대로 SQL 실행 · Google 로그인 켜기 (Google Cloud에서 OAuth 클라이언트 만들기 포함)
 - Cloudflare 계정 만들기 → Pages에서 GitHub 저장소 `jii-drive/dx-project` 연결 (빌드 폴더 `app`, 명령 `npm run build`, 결과 `dist`)
-- 진짜 OpenAI 키로 브라우저 직접 호출이 되는지 한 번 확인 (안 되면 Worker 중계를 만듦)
+- 진짜 OpenAI 키로 브라우저 직접 호출이 되는지 한 번 확인: 설정 → AI 도움에 내 키를 넣고 "연결 확인하고 켜기" (안 되면 Worker 중계를 만듦. 12/23 화면 · 코드는 준비됨)
 - 지표를 받을 Google 시트와 Apps Script 배포 (설문 때와 같은 방법, 안내는 따로 씀)
 - 테스터 모집 · 안내문 · 피드백 받을 곳 정하기
 

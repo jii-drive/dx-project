@@ -1,5 +1,6 @@
 import { IndexedDbLibraryStorage } from '../adapters/IndexedDbLibraryStorage';
-import { NoAiHelper } from '../adapters/NoAiHelper';
+import { BrowserAiKeyStore } from '../adapters/BrowserAiKeyStore';
+import { OpenAiHelper } from '../adapters/OpenAiHelper';
 import { createSupabaseConnection, SupabaseAccountGateway, SupabaseCloudLibraryStore, UnavailableAccountGateway } from '../adapters/SupabaseCloud';
 import { RandomIdGenerator, SystemClock } from '../adapters/SystemClock';
 import { SONIA_SETTINGS, type SoniaSettings } from '../config';
@@ -15,6 +16,7 @@ import { MarkdownExporter } from '../domain/MarkdownExporter';
 import type { Clock, IdGenerator } from '../domain/model';
 import type { AccountGateway } from '../ports/AccountGateway';
 import type { AiHelper } from '../ports/AiHelper';
+import { MemoryAiKeyStore, type AiKeyStore } from '../ports/AiKeyStore';
 import type { CloudLibraryStore } from '../ports/CloudLibraryStore';
 import type { LibraryStorage } from '../ports/LibraryStorage';
 import { HandOffService } from './HandOffService';
@@ -27,6 +29,8 @@ export interface SoniaParts {
   ids: IdGenerator;
   storage: LibraryStorage;
   aiHelper: AiHelper;
+  /** OpenAI 키를 두는 곳 (이 브라우저에만). 시험에서는 생략 → 메모리 */
+  aiKeys?: AiKeyStore;
   cloud: CloudLibraryStore | null;
   account: AccountGateway;
   timers: Timers;
@@ -53,6 +57,9 @@ export class SoniaServices {
   readonly handOff: HandOffService;
   readonly keeper: LibraryKeeper;
   readonly sync: LibrarySync;
+  /** AI 도움 (키가 없으면 isEnabled false) */
+  readonly ai: AiHelper;
+  readonly aiKeys: AiKeyStore;
 
   constructor(parts: SoniaParts) {
     this.settings = parts.settings ?? SONIA_SETTINGS;
@@ -66,6 +73,8 @@ export class SoniaServices {
     this.exporter = new MarkdownExporter();
     this.backup = new BackupService(parts.clock, this.exporter, this.settings);
     this.merger = new LibraryMerger();
+    this.ai = parts.aiHelper;
+    this.aiKeys = parts.aiKeys ?? new MemoryAiKeyStore();
     this.handOff = new HandOffService(this.classifier, this.editor, this.recommender, parts.aiHelper);
     this.keeper = new LibraryKeeper(parts.storage);
     this.sync = new LibrarySync({
@@ -85,12 +94,15 @@ export class SoniaServices {
 
   /** 브라우저에서 쓸 진짜 부품으로 조립 (main.tsx에서 한 번) */
   static forBrowser(): SoniaServices {
+    const aiKeys = new BrowserAiKeyStore();
     const supabase = createSupabaseConnection(import.meta.env.VITE_SUPABASE_URL, import.meta.env.VITE_SUPABASE_ANON_KEY);
     return new SoniaServices({
       clock: new SystemClock(),
       ids: new RandomIdGenerator(),
       storage: new IndexedDbLibraryStorage(),
-      aiHelper: new NoAiHelper(), // 설정에서 키를 넣으면 OpenAI 도우미로 바꿈 (다음 단계)
+      // 키는 이 브라우저에만 (도서관 · 내보내기 · 서버에 넣지 않음). 키가 없으면 OpenAiHelper.isEnabled가 false라 규칙으로 동작
+      aiHelper: new OpenAiHelper(aiKeys, SONIA_SETTINGS),
+      aiKeys,
       cloud: supabase ? new SupabaseCloudLibraryStore(supabase) : null,
       account: supabase ? new SupabaseAccountGateway(supabase, location.origin + location.pathname) : new UnavailableAccountGateway(),
       timers: {

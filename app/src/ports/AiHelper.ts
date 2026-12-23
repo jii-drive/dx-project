@@ -2,11 +2,14 @@ import type { ItemAnalysis } from '../domain/ItemClassifier';
 import type { Shelf } from '../domain/model';
 
 /**
- * AI 도움 경계. 지금: 없음(규칙). 다음: OpenAI(사용자 키, 브라우저에서 직접 또는 키를 저장하지 않는 중계).
+ * AI 도움 경계. 키가 없으면 규칙(NoAiHelper처럼 isEnabled false), 키가 있으면 OpenAI(OpenAiHelper, 사용자 키로 브라우저에서 직접).
+ * 다음에는 브라우저 안 모델 · 로컬 모델 · 서버가 대신 부르기로 갈아 끼울 수 있습니다.
  * 보내는 것은 제목 · 주소 · 짧은 요약과 서가 이름 목록뿐입니다 (01 8절). 키는 그 브라우저에만.
  */
 export interface AiHelper {
   readonly isEnabled: boolean;
+  /** 설정 창의 "연결 확인" */
+  checkConnection(): Promise<void>;
   /** 링크를 분석. 실패하면 AiHelperError를 던지고, 부르는 쪽은 규칙으로 이어 갑니다 */
   analyzeLink(link: string, shelves: Shelf[]): Promise<ItemAnalysis>;
   /** 위키에 기록할 요약 3줄 */

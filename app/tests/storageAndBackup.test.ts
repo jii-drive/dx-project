@@ -63,6 +63,7 @@ describe('내보내기 · 불러오기 (소냐 폴더 · zip)', () => {
     const memo = world.addTodoMemo('이력서 고치기');
     world.library = world.services.growth.completeTask(world.library, memo.id, 0).library;
     world.addLink('https://ex.com/고양이-사진-모음');
+    world.services.aiKeys.save('sk-secret-123'); // 키를 넣어 두어도 내보내기에는 실리지 않음
     const files = world.services.exporter.allFolderFiles(world.library);
     const paths = files.map((f) => f.path);
     expect(paths).toContain('커리어 서가/_위키.md');
@@ -73,6 +74,7 @@ describe('내보내기 · 불러오기 (소냐 폴더 · zip)', () => {
     expect(markdown).toContain('- [x] 이력서 고치기');
     expect(markdown).toContain('shelf: "커리어 서가"');
     expect(files.some((f) => /sk-|apiKey|openai/i.test(f.text))).toBe(false);
+    expect(JSON.stringify(world.library)).not.toContain('sk-secret-123'); // 서버 동기화도 도서관만 보냄
   });
 
   it('위키 한 절은 [[자료 이름]]으로 엮인다', () => {

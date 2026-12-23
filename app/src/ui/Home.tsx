@@ -11,6 +11,7 @@ import { WhenToDo } from '../domain/WhenToDo';
 import type { Item, Library } from '../domain/model';
 import type { AiNote, HandOffOutcome } from '../services/HandOffService';
 import { AccountButton, AccountWindow, useSyncStatus } from './AccountWindow';
+import { AskLibrarianWindow, SettingsWindow, type SettingsHandlers } from './SettingsWindow';
 import { BookWindow, ConfirmRelease, type BookHandlers } from './BookWindow';
 import { BrowserTools } from './BrowserTools';
 import { CaptureWindow, type CaptureSubmit } from './CaptureWindow';
@@ -37,7 +38,9 @@ type OpenWindow =
   | { kind: 'storage'; fromEmptyRoom?: boolean }
   | { kind: 'folder' }
   | { kind: 'confirmImport'; importedLibrary: Library }
-  | { kind: 'account' };
+  | { kind: 'account' }
+  | { kind: 'settings' }
+  | { kind: 'askLibrarian' };
 
 type CaptureDraft = { tab: 'link' | 'memo'; text: string; err?: string };
 
@@ -66,6 +69,8 @@ export function Home({ library, saveLibrary }: { library: Library; saveLibrary: 
   const [isDraggingOverMap, setIsDraggingOverMap] = useState(false);
   const [toast, setToast] = useState('');
   const [openWindow, setOpenWindow] = useState<OpenWindow | null>(null);
+  // AI 도움이 켜지고 꺼질 때 화면을 다시 그리려고 (키는 도서관 밖, 이 브라우저에만 있으므로)
+  const [, setAiVersion] = useState(0);
 
   const totalStamps = library.stamps.length;
   const libraryLevel = growth.libraryLevelFor(totalStamps);
@@ -332,13 +337,55 @@ export function Home({ library, saveLibrary }: { library: Library; saveLibrary: 
       const item = LibraryLookup.findItem(library, itemId);
       const shelf = item && LibraryLookup.findShelf(library, item.shelfId);
       if (!item || !shelf) return;
-      if (!(await saveLibrary(editor.appendToShelfWiki(library, shelf.id, itemId, exporter.wikiSectionFor(item))))) return;
+      // AI 도움이 켜져 있으면 제목과 할 일 · 요약만 보내 3줄로 줄이고, 꺼져 있거나 실패하면 할 일 · 요약을 그대로 씀
+      let summaryLines: string[] = [];
+      let aiSummaryFailed = false;
+      if (sonia.ai.isEnabled) {
+        try {
+          summaryLines = await sonia.ai.summarize(item.title, [...item.tasks.map((task) => task.text), ...item.summary]);
+        } catch {
+          aiSummaryFailed = true;
+        }
+      }
+      if (!(await saveLibrary(editor.appendToShelfWiki(library, shelf.id, itemId, exporter.wikiSectionFor(item, summaryLines))))) return;
       setOpenWindow(null);
       setLibrarianSays({
-        text: `${shelf.name} 위키에 「${item.title}」 요약을 더하고 [[${item.title}]]로 엮어 두었어요.\n위키는 직접 고쳐도 돼요.`,
+        text: `${shelf.name} 위키에 「${item.title}」 요약을 더하고 [[${item.title}]]로 엮어 두었어요.\n위키는 직접 고쳐도 돼요.${aiSummaryFailed ? '\n(AI 도움에 연결하지 못해 할 일로 요약을 대신했어요)' : ''}`,
         choices: [{ label: '위키 보기', kind: 'pri', run: () => setOpenWindow({ kind: 'shelf', shelfId: shelf.id, tab: 'wiki' }) }, { label: '계속하기' }],
       });
     },
+  };
+
+  // ── 설정 · 사서에게 묻기 ───────────────────────────────────
+
+  const settingsHandlers: SettingsHandlers = {
+    saveNames: async (libName, librarianName) => {
+      const ok = await saveLibrary(editor.updateLibrarySettings(library, { libName, librarianName }));
+      if (ok) setToast('이름을 바꿨어요.');
+      return ok;
+    },
+    aiChanged: () => setAiVersion((version) => version + 1),
+  };
+
+  /** 사서에게 묻기의 후보: 새로운 도서에서 추천할 수 있는 것 전부 (제목과 할 일만, 최대 15개) */
+  const candidatesToAskAbout = () =>
+    recommender
+      .allCandidates(library)
+      .slice(0, 15)
+      .map((key) => {
+        const item = LibraryLookup.findItem(library, DailyRecommender.itemIdOf(key))!;
+        const task = item.tasks[DailyRecommender.taskIndexOf(key)];
+        return { key, label: task ? `${item.title} — 할 일: ${task.text}` : `${item.title} (지식)` };
+      });
+
+  const showLibrariansPick = (key: string, why: string) => {
+    const item = LibraryLookup.findItem(library, DailyRecommender.itemIdOf(key));
+    if (!item) return;
+    setOpenWindow(null);
+    setLibrarianSays({
+      text: `${quoted(item.title)} 어때요?\n${why}`,
+      choices: [{ label: '펼쳐 보기', kind: 'pri', run: () => setOpenWindow({ kind: 'book', itemId: item.id }) }, { label: '계속하기' }],
+    });
   };
 
   // ── 서가 · 창고 ───────────────────────────────────────────
@@ -451,7 +498,11 @@ export function Home({ library, saveLibrary }: { library: Library; saveLibrary: 
   return (
     <>
       <header class="hud">
-        <h1>{library.libName}</h1>
+        <h1>
+          <button class="namebtn" onClick={() => setOpenWindow({ kind: 'settings' })} title="이름 바꾸기 · 설정">
+            {library.libName} <small>✎</small>
+          </button>
+        </h1>
         <span class="lv">LV.{libraryLevel + 1}</span>
         <span class="cap">
           STAMP {totalStamps}
@@ -463,6 +514,9 @@ export function Home({ library, saveLibrary }: { library: Library; saveLibrary: 
           </button>
           <button class="btn sm" onClick={() => setOpenWindow({ kind: 'folder' })}>{SCREEN_TEXT.soniaFolder}</button>
           <AccountButton onOpen={() => setOpenWindow({ kind: 'account' })} />
+          <button class="btn sm" onClick={() => setOpenWindow({ kind: 'settings' })} title={sonia.ai.isEnabled ? 'AI 도움 켜짐' : ''}>
+            설정{sonia.ai.isEnabled ? ' · AI' : ''}
+          </button>
           <button class="btn pri" onClick={openCapture}>{SCREEN_TEXT.handOffButton}</button>
         </nav>
       </header>
@@ -489,7 +543,14 @@ export function Home({ library, saveLibrary }: { library: Library; saveLibrary: 
       </section>
       {librarianSays && <Dialog name={`사서 ${library.librarianName}`} say={librarianSays} onClose={() => setLibrarianSays(null)} />}
       <section class="panel">
-        <h2>오늘 추천</h2>
+        <h2>
+          오늘 추천
+          {sonia.ai.isEnabled && itemsInNewBooks > 0 && (
+            <button class="btn sm" style={{ marginLeft: '8px' }} onClick={() => setOpenWindow({ kind: 'askLibrarian' })}>
+              {library.librarianName}에게 묻기
+            </button>
+          )}
+        </h2>
         {picks.length > 0 ? (
           <div class="recs">
             {picks.map((key) => (
@@ -542,6 +603,10 @@ export function Home({ library, saveLibrary }: { library: Library; saveLibrary: 
         />
       )}
       {openWindow?.kind === 'account' && <AccountWindow onExportFirst={exportNow} onClose={closeWindow} />}
+      {openWindow?.kind === 'settings' && <SettingsWindow lib={library} h={settingsHandlers} onClose={closeWindow} />}
+      {openWindow?.kind === 'askLibrarian' && (
+        <AskLibrarianWindow librarianName={library.librarianName} candidates={candidatesToAskAbout()} onAnswer={showLibrariansPick} onClose={closeWindow} />
+      )}
       {toast && (
         <div class="toast" role="status">
           {toast}

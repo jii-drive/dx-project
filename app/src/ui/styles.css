@@ -105,3 +105,7 @@ body { margin: 0; background: var(--bg); color: var(--lite); font: var(--t-body)
 /* 로그인 전 동의 (docs/grip T3) */
 .consent { display: grid; gap: 8px; margin: 10px 0; }
 .consent label { display: block; line-height: 1.5; }
+
+/* 도서관 이름 옆 ✎: 설정(이름 바꾸기)을 엶 */
+.namebtn { background: none; border: 0; padding: 0; color: inherit; font: inherit; cursor: pointer; }
+.namebtn small { font-size: .6em; opacity: .7; }
