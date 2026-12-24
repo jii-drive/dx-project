@@ -18,6 +18,13 @@ describe('저장소 · 옮기기', () => {
     expect((await storage.loadSyncLedger())?.knownCloudRevision).toBe(3);
   });
 
+  it('v2 도서관을 옮기면 어느 기기에서나 같은 번호가 붙는다', () => {
+    const { libraryId: _, ...rest } = new TestLibrary().library;
+    const v2 = { ...rest, schemaVersion: 2 };
+    expect(LibraryMigrator.migrate(structuredClone(v2))).toEqual({ ...v2, schemaVersion: 3, libraryId: 'opened-2026-12-22' });
+    expect(LibraryMigrator.migrate({ ...v2, libraryId: 'abc' }).libraryId).toBe('abc');
+  });
+
   it('모르는 schemaVersion은 받지 않는다', () => {
     expect(() => LibraryMigrator.migrate({ schemaVersion: 99 })).toThrow(UnreadableLibraryError);
     expect(() => LibraryMigrator.migrate('nope')).toThrow(UnreadableLibraryError);
@@ -37,7 +44,7 @@ describe('저장소 · 옮기기', () => {
       telemetryConsent: null,
     };
     const v2 = LibraryMigrator.migrate(v1);
-    expect(v2.schemaVersion).toBe(2);
+    expect(v2.schemaVersion).toBe(3);
     expect(v2.items[0].tasks[0]).toEqual({ text: '이력서 고치기', done: true, doneAt: '2026-12-21' });
     expect(v2.stamps[0].id).toBe('v1-0');
     expect(v2.recommendations.postponed).toEqual([{ key: 'i1:0', until: '2026-12-24' }]);

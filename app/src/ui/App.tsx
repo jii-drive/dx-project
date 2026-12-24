@@ -3,7 +3,7 @@ import { useRef } from 'preact/hooks';
 import { LibraryIdentity } from '../domain/LibraryIdentity';
 import type { NewLibraryChoices } from '../domain/LibraryFactory';
 import { BrowserTools } from './BrowserTools';
-import { useSyncStatus } from './AccountWindow';
+import { OutdatedNotice, useSyncStatus } from './AccountWindow';
 import { Home } from './Home';
 import { Onboard } from './Onboard';
 import { useSonia } from './SoniaContext';
@@ -47,6 +47,7 @@ export function App() {
 
   return (
     <div class="wrap">
+      <OutdatedNotice />
       {!BrowserTools.isDesktopChrome() && <div class="notice">{SCREEN_TEXT.notChrome}</div>}
       {lastSaveFailed && <div class="err">저장하지 못했어요. 브라우저 저장 공간이 가득 찼거나 다른 탭에서 쓰는 중일 수 있어요. 아직 아무것도 바뀌지 않았어요.</div>}
       {opening.stage === 'firstVisit' ? <Onboard onDone={openNewLibrary} /> : <Home library={opening.library} saveLibrary={saveLibrary} />}

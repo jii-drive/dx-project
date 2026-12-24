@@ -45,13 +45,25 @@ export function AccountButton({ onOpen }: { onOpen: () => void }) {
     syncing: '맞추는 중…',
     upToDate: '동기화됨',
     waitingToRetry: '연결 대기',
+    appIsOutdated: '새로고침 필요',
     differentAccountLinked: '계정 확인 필요',
     firstSignInChoiceNeeded: '합칠지 확인',
   };
   return (
-    <button class={`btn sm ${status.kind === 'waitingToRetry' || status.kind === 'differentAccountLinked' || status.kind === 'firstSignInChoiceNeeded' ? 'acc' : ''}`} onClick={onOpen} title="계정 · 동기화">
+    <button class={`btn sm ${status.kind === 'waitingToRetry' || status.kind === 'appIsOutdated' || status.kind === 'differentAccountLinked' || status.kind === 'firstSignInChoiceNeeded' ? 'acc' : ''}`} onClick={onOpen} title="계정 · 동기화">
       {label[status.kind]}
     </button>
+  );
+}
+
+/** 오래 켜 둔 창이 옛 코드일 때. 큰 창과 작은 창 맨 위에 띄움 (12/24) */
+export function OutdatedNotice() {
+  if (useSyncStatus().kind !== 'appIsOutdated') return null;
+  return (
+    <div class="backup" role="alert">
+      <span>소냐가 새로워졌어요. 새로고침해야 계정의 도서관과 다시 맞출 수 있어요.</span>
+      <button class="btn sm pri" onClick={() => location.reload()}>새로고침</button>
+    </div>
   );
 }
 
@@ -201,6 +213,7 @@ export function AccountWindow({ onExportFirst, onClose }: { onExportFirst: () =>
         <span>
           {status.kind === 'syncing' && '서버와 맞추는 중이에요…'}
           {status.kind === 'upToDate' && `${shortTime(status.lastSyncedAt)}에 맞췄어요`}
+          {status.kind === 'appIsOutdated' && '새로고침해 주세요'}
           {status.kind === 'waitingToRetry' && '서버에 닿지 않아요'}
         </span>
       </div>

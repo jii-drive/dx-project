@@ -40,7 +40,7 @@ export function StartOverWindow({ lib, onExportFirst, onClose }: { lib: Library;
         {account ? (
           <li>이 브라우저와 계정(<b>{account.email ?? 'Google 계정'}</b>)의 도서관이 함께 비워져요. 같은 계정을 쓰는 다른 브라우저와 메뉴바 앱도 새 도서관을 따라가요.</li>
         ) : (
-          <li>이 브라우저의 도서관이 비워져요.</li>
+          <li>이 브라우저의 도서관만 비워져요. 계정에 저장한 도서관도 비우려면 먼저 로그인해 주세요.</li>
         )}
         <li>남는 것: {account ? '로그인, ' : ''}이 브라우저에 넣은 AI 키, 전에 내보낸 파일.</li>
       </ul>

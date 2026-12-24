@@ -1,7 +1,7 @@
 import { SONIA_SETTINGS, type SoniaSettings } from '../config';
 import { LibraryIdentity } from '../domain/LibraryIdentity';
 import { LibraryMerger } from '../domain/LibraryMerger';
-import { LibraryMigrator } from '../domain/LibraryMigrator';
+import { LibraryMigrator, UnreadableLibraryError } from '../domain/LibraryMigrator';
 import type { Clock, IdGenerator, Library, Timestamp } from '../domain/model';
 import type { Account, AccountGateway } from '../ports/AccountGateway';
 import type { CloudLibraryStore } from '../ports/CloudLibraryStore';
@@ -17,6 +17,8 @@ export type SyncStatus =
   | { kind: 'upToDate'; account: Account; lastSyncedAt: Timestamp }
   /** 인터넷이 끊겼거나 서버가 잠듦. 이 브라우저에는 저장되어 있고, 잠시 뒤 다시 시도 */
   | { kind: 'waitingToRetry'; account: Account; reason: string }
+  /** 서버의 도서관을 더 새 소냐가 저장함 → 이 창은 옛 코드라 새로고침해야 함. 그때까지 받지도 올리지도 않음 (12/24) */
+  | { kind: 'appIsOutdated'; account: Account }
   /** 이 브라우저의 도서관은 다른 계정과 이어져 있음 → 사용자에게 물어야 함 */
   | { kind: 'differentAccountLinked'; account: Account }
   /** 처음 로그인했는데 이 브라우저와 계정 양쪽에 책이 있음 → 어떻게 할지 사용자에게 물어야 함 (12/23, docs/grip T2) */
@@ -330,6 +332,7 @@ export class LibrarySync {
       this.setStatus({ kind: 'upToDate', account, lastSyncedAt: now });
       this.scheduleNextCheckWhileVisible();
     } catch (error) {
+      if (error instanceof UnreadableLibraryError && error.isFromNewerApp) return this.setStatus({ kind: 'appIsOutdated', account });
       this.setStatus({ kind: 'waitingToRetry', account, reason: error instanceof Error ? error.message : String(error) });
       this.syncSoon(this.settings.cloudCheckIntervalMs);
     }

@@ -339,6 +339,23 @@ describe('LibrarySync: 브라우저 우선 동기화', () => {
       expect(titles(menuBar)).toEqual(['운동하기']);
     });
 
+    it('비운 도서관은 v2만 아는 옛 코드가 읽지 못하는 버전이다 (옛 탭이 합쳐서 되살리지 못하게)', async () => {
+      const { cloud, laptop } = await twoLinkedDevices();
+      await laptop.services.sync.startOver();
+      expect(cloud.documentOf('user-1').schemaVersion).toBeGreaterThan(2);
+    });
+
+    it('서버의 도서관이 더 새 버전이면 올리지 않고 새로고침을 권한다', async () => {
+      const { cloud, laptop } = await twoLinkedDevices();
+      const newer = { ...cloud.documentOf('user-1'), schemaVersion: 99, items: [] };
+      cloud.rows.set('user-1', { document: newer, revision: 50 });
+      await handOffMemo(laptop, '장보기');
+      await laptop.services.sync.syncNow();
+      expect(laptop.services.sync.status.kind).toBe('appIsOutdated');
+      expect(cloud.rows.get('user-1')).toEqual({ document: newer, revision: 50 });
+      expect(titles(laptop)).toEqual(['이력서 고치기', '장보기']); // 이 기기의 고침은 그대로
+    });
+
     it('서버에 닿지 않으면 아무것도 지우지 않는다', async () => {
       const { cloud, laptop } = await twoLinkedDevices();
       cloud.offline = true;

@@ -5,6 +5,11 @@ export class UnreadableLibraryError extends Error {
   constructor(readonly foundVersion: unknown) {
     super(`읽을 수 없는 도서관 버전: ${String(foundVersion)}`);
   }
+
+  /** 더 새 코드가 쓴 도서관인가. 그렇다면 이 창이 오래된 것이라 새로고침하면 됨 */
+  get isFromNewerApp(): boolean {
+    return typeof this.foundVersion === 'number' && this.foundVersion > SCHEMA_VERSION;
+  }
 }
 
 /**
@@ -20,8 +25,17 @@ export class LibraryMigrator {
     let library = raw as Record<string, any>;
     const version = library.schemaVersion;
     if (version === 1) library = LibraryMigrator.upgradeFromV1(library);
-    else if (version !== SCHEMA_VERSION) throw new UnreadableLibraryError(version);
+    else if (version !== 2 && version !== SCHEMA_VERSION) throw new UnreadableLibraryError(version);
+    if (library.schemaVersion === 2) library = LibraryMigrator.upgradeFromV2(library);
     return library as Library;
+  }
+
+  /**
+   * v2 → v3 (2026-12-24)
+   * 번호가 없던 도서관에는 처음 연 날로 번호를 붙입니다. 같은 도서관을 여러 기기가 따로 옮겨도 같은 번호가 나옵니다.
+   */
+  private static upgradeFromV2(v2: Record<string, any>): Record<string, any> {
+    return { ...v2, schemaVersion: 3, libraryId: v2.libraryId ?? `opened-${v2.createdAt}` };
   }
 
   /**

@@ -9,7 +9,7 @@ import { LibraryLookup } from '../domain/LibraryLookup';
 import type { Item, Library } from '../domain/model';
 import type { SyncStatus } from '../services/LibrarySync';
 import type { AiNote, HandOffOutcome } from '../services/HandOffService';
-import { SignInWithConsent, useSyncStatus } from './AccountWindow';
+import { OutdatedNotice, SignInWithConsent, useSyncStatus } from './AccountWindow';
 import { AiHelpSection } from './AiHelpSection';
 import { BrowserTools } from './BrowserTools';
 import type { Say } from './Dialog';
@@ -318,6 +318,7 @@ function MiniDesk({ library, saveLibrary, lastSaveFailed }: { library: Library; 
   if (settingsOpen)
     return (
       <div class="mini">
+      <OutdatedNotice />
         <main class="minicard miniset">
           <div class="head">
             <b>설정</b>
@@ -340,6 +341,7 @@ function MiniDesk({ library, saveLibrary, lastSaveFailed }: { library: Library; 
 
   return (
     <div class="mini">
+      <OutdatedNotice />
       <main class="minicard">
         <div class="minisay" role="status" aria-live="polite">
           <SoniaPortrait />
