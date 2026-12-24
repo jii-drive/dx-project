@@ -75,7 +75,9 @@ export class SupabaseAccountGateway implements AccountGateway {
   }
 
   async signOut(): Promise<void> {
-    await this.client.auth.signOut();
+    // 이 기기만 로그아웃. 기본값(global)은 다른 기기까지 모두 로그아웃시켜서, 메뉴바 앱에서 나오면 웹도 풀림 (12/24)
+    // 서버가 답하지 않아도 이 기기에서는 먼저 로그아웃되므로, 돌아온 오류로 멈추지 않음 (멈추면 사본 · 키를 지우는 다음 일이 빠짐)
+    await this.client.auth.signOut({ scope: 'local' });
   }
 
   onAccountChange(listener: (account: Account | null) => void): () => void {

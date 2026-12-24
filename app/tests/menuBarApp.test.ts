@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { MenuBarApp } from '../src/adapters/MenuBarApp';
-import { MenuBarAccountGateway } from '../src/adapters/SupabaseCloud';
+import { MenuBarAccountGateway, SupabaseAccountGateway } from '../src/adapters/SupabaseCloud';
 import { FakeAccount, FakeCloud, TestDevice } from './testWorld';
 
 /** 메뉴바 앱 흉내: 화면이 앱에 한 말을 모으고, 로그인 주소에는 정해 둔 답을 돌려줌 */
@@ -51,6 +51,14 @@ describe('메뉴바 앱에서 로그인', () => {
       await expect(new MenuBarAccountGateway(supabase.client, MenuBarApp.find(fakeHost(cameBackTo).host)!).signInWithGoogle()).rejects.toThrow('마치지 못했어요');
       expect(supabase.exchangeCodeForSession).not.toHaveBeenCalled();
     }
+  });
+});
+
+describe('로그아웃', () => {
+  it('이 기기만 로그아웃하고, 서버가 답하지 않아도 멈추지 않는다', async () => {
+    const signOut = vi.fn(async () => ({ error: { message: '서버 오류' } }));
+    await new SupabaseAccountGateway({ auth: { signOut } } as unknown as SupabaseClient, 'https://example.com').signOut();
+    expect(signOut).toHaveBeenCalledWith({ scope: 'local' });
   });
 });
 

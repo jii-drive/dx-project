@@ -9,6 +9,7 @@ import type { Item, Library } from '../domain/model';
 import type { SyncStatus } from '../services/LibrarySync';
 import type { AiNote, HandOffOutcome } from '../services/HandOffService';
 import { SignInWithConsent, useSyncStatus } from './AccountWindow';
+import { AiHelpSection } from './AiHelpSection';
 import { BrowserTools } from './BrowserTools';
 import type { Say } from './Dialog';
 import { KoreanText } from './KoreanText';
@@ -109,7 +110,9 @@ function MenuBarSignIn({ otherAccount }: { otherAccount: string | null }) {
 }
 
 function MiniDesk({ library, saveLibrary, lastSaveFailed }: { library: Library; saveLibrary: SaveLibrary; lastSaveFailed: boolean }) {
-  const { handOff, recommender, growth, editor, shelfRooms, ai, sync } = useSonia();
+  const { handOff, recommender, growth, editor, shelfRooms, ai, aiKeys, sync } = useSonia();
+  /** 메뉴바 앱의 설정(AI 도움 · 로그아웃)을 보는 중. 브라우저의 작은 창은 큰 창과 키 · 로그인을 함께 써서 필요 없음 */
+  const [settingsOpen, setSettingsOpen] = useState(false);
   const syncStatus = useSyncStatus();
   // 사서가 읽는 동안 도서관이 바뀔 수 있어, 일을 시작할 때마다 최신 도서관을 봄
   const latest = useRef(library);
@@ -235,10 +238,12 @@ function MiniDesk({ library, saveLibrary, lastSaveFailed }: { library: Library; 
   giveFromMenuBarRef.current = giveFromMenuBar;
   useEffect(() => menuBarApp?.receiveLinks((text) => giveFromMenuBarRef.current(text)), []);
 
-  /** 메뉴바 앱에서 로그아웃: 이 맥의 사본을 지움. 아직 서버에 못 올린 것이 있으면 잃게 되므로 막음 */
+  /** 메뉴바 앱에서 로그아웃: 이 맥의 사본과 AI 키를 지움. 아직 서버에 못 올린 것이 있으면 잃게 되므로 막음 */
+  const [signOutProblem, setSignOutProblem] = useState('');
   const signOutOfMenuBar = async () => {
     await sync.syncNow();
-    if (sync.status.kind !== 'upToDate') return setSays({ text: '아직 서버에 올리지 못한 책이 있어요. 인터넷이 이어지면 다시 눌러 주세요.' });
+    if (sync.status.kind !== 'upToDate') return setSignOutProblem('아직 서버에 올리지 못한 책이 있어요. 인터넷이 이어지면 다시 눌러 주세요.');
+    aiKeys.forget();
     await sync.signOut(false);
     location.reload();
   };
@@ -309,6 +314,30 @@ function MiniDesk({ library, saveLibrary, lastSaveFailed }: { library: Library; 
     : draftKind === 'memo' ? (ai.isEnabled ? '메모로 맡겨요. 사서가 메모(앞 2,000자)를 AI로 읽고 갈래와 서가를 정해요.' : '메모로 맡겨요. 줄마다 할 일 하나가 돼요.')
     : '링크는 창 아무 데나 놓아도 돼요.';
 
+  // 링크를 받는 일(receiveLinks)은 이 부품이 맡고 있어, 설정을 보는 동안에도 부품은 그대로 두고 그림만 바꿈
+  if (settingsOpen)
+    return (
+      <div class="mini">
+        <main class="minicard miniset">
+          <div class="head">
+            <b>설정</b>
+            <button class="btn sm" onClick={() => setSettingsOpen(false)}>닫기 ✕</button>
+          </div>
+          <div>
+            <AiHelpSection keptIn="이 맥의 메뉴바 앱" onChange={() => undefined} />
+          </div>
+          {sync.canSignIn && (
+            <div>
+              <div class="sec">계정</div>
+              <p class="cap">로그아웃하면 이 맥의 메뉴바 앱에 둔 도서관 사본과 AI 키를 지워요. 서버의 도서관은 그대로예요.</p>
+              {signOutProblem && <p class="ferr">! {signOutProblem}</p>}
+              <div class="actions"><button class="btn" onClick={signOutOfMenuBar}>로그아웃</button></div>
+            </div>
+          )}
+        </main>
+      </div>
+    );
+
   return (
     <div class="mini">
       <main class="minicard">
@@ -360,7 +389,7 @@ function MiniDesk({ library, saveLibrary, lastSaveFailed }: { library: Library; 
 
       <footer class="minifoot">
         <span>{syncLine(syncStatus.kind)}</span>
-        {menuBarApp && sync.canSignIn && <button class="btn sm" onClick={signOutOfMenuBar}>로그아웃</button>}
+        {menuBarApp && <button class="btn sm" onClick={() => setSettingsOpen(true)}>설정</button>}
         <button class="btn sm" onClick={() => BrowserTools.openLibraryWindow()}>도서관 열기</button>
       </footer>
       {dragging && <div class="minidrop"><b>▼</b>여기에 놓아 주세요</div>}

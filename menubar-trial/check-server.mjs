@@ -18,6 +18,7 @@ const { LibraryFactory } = await vite.ssrLoadModule('/src/domain/LibraryFactory.
 const { RandomIdGenerator, SystemClock } = await vite.ssrLoadModule('/src/adapters/SystemClock.ts');
 const { SONIA_SETTINGS } = await vite.ssrLoadModule('/src/config.ts');
 const library = new LibraryFactory(new SystemClock(), new RandomIdGenerator(), SONIA_SETTINGS).createEmptyLibrary({ shelfKinds: ['work', 'study'] });
+let logoutScope = null;
 let row = { document: library, revision: 1 };
 
 const user = { id: '00000000-0000-4000-8000-000000000001', aud: 'authenticated', role: 'authenticated', email: 'check@example.com', app_metadata: {}, user_metadata: {}, created_at: '2026-12-24T00:00:00Z' };
@@ -39,6 +40,10 @@ http
       if (asked.auth_code !== 'test-code' || !asked.code_verifier) return answer({ error: 'invalid_grant' }, 400);
       return answer({ access_token: token, token_type: 'bearer', expires_in: 3600 * 24, refresh_token: 'fake', user });
     }
+    if (path === '/auth/v1/logout') {
+      logoutScope = new URL(req.url, 'http://localhost').searchParams.get('scope');
+      return answer({ message: 'try again' }, 500); // 일부러 실패: 그래도 이 기기에서는 로그아웃되어야 함
+    }
     if (path === '/auth/v1/user') return answer(user);
     if (path === '/rest/v1/libraries') return answer([row]);
     if (path === '/rest/v1/rpc/save_library') {
@@ -47,6 +52,17 @@ http
       row = { document: asked.new_document, revision: row.revision + 1 };
       return answer([{ saved: true, revision: row.revision, document: null }]);
     }
+    // 가짜 AI: 정해 둔 가짜 키만 받고, 페이지 내용이 함께 왔을 때만 읽은 답을 줌
+    if (path === '/api/page/read') return answer({ title: '포트폴리오 공모전 모집', description: '12월 31일까지 신청', text: '신청서를 내고 작품을 올려 주세요.' });
+    if (path === '/api/ai/chat') {
+      if (req.headers.authorization !== 'Bearer sk-fake-check') return answer({ error: { code: 'invalid_api_key' } }, 401);
+      const sent = JSON.stringify(await body());
+      const read = sent.includes('포트폴리오 공모전 모집')
+        ? { title: '포트폴리오 공모전 신청', branch: 'todo', confidence: sent.includes('/unsure') ? 'low' : 'high', shelf: null, tasks: ['신청서 쓰기', '작품 올리기'], summary: ['공모전 모집'], readFrom: 'text' }
+        : { ok: true };
+      return answer({ choices: [{ message: { content: JSON.stringify(read) } }] });
+    }
+    if (path === '/fake-logout-scope') return answer(logoutScope);
     if (path === '/fake-cloud') return answer(row);
     if (path === '/mini') req.url = '/mini.html';
     vite.middlewares(req, res);

@@ -56,6 +56,39 @@ enum PageCheck {
             try? await Task.sleep(for: .milliseconds(300))
             check("도서관 열기는 맥의 브라우저로", openedUrls.first?.path() == "/")
             check("작은 창은 그대로 있음", await read("location.pathname").hasPrefix("/mini") == true)
+
+            // AI 도움: 키를 넣으면 앱에서 맡긴 링크도 사서가 읽음
+            @MainActor func press(_ label: String) async { _ = await read("[...document.querySelectorAll('button')].find(b => b.textContent.trim().startsWith('\(label)'))?.click()") }
+            @MainActor func typeKey(_ key: String) async {
+                _ = await read("(() => { const box = document.querySelector('#set-key'); box.value = '\(key)'; box.dispatchEvent(new Event('input', { bubbles: true })) })()")
+                try? await Task.sleep(for: .milliseconds(100))
+            }
+            await press("설정")
+            check("설정에 키를 넣는 칸이 있음", await waitUntil("!!document.querySelector('#set-key')"))
+            _ = await read("document.querySelector('.miniset input[type=checkbox]').click()")
+            await typeKey("sk-wrong")
+            await picture("settings")
+            await press("연결 확인")
+            check("틀린 키는 남기지 않음", await waitUntil("!!document.querySelector('.ferr') && localStorage.getItem('sonia.openai-key') === null"))
+            await typeKey("sk-fake-check")
+            await press("연결 확인")
+            check("맞는 키면 켜짐", await waitUntil("document.body.innerText.includes('AI 도움을 켰어요')"))
+            let byAi = await page.give("https://example.com/contest")
+            print("      답: \(byAi?.text.replacingOccurrences(of: "\n", with: " / ") ?? "없음")")
+            check("설정을 보는 중에도 받고, 페이지를 읽어 할 일로 나눔", byAi?.text.contains("할 일 2개") == true && byAi?.needsAttention == false)
+            check("헷갈리면 창을 열어 묻게 함", await page.give("https://example.com/unsure")?.needsAttention == true)
+let uploaded = await waitUntil("(await (await fetch('/fake-cloud')).text()).includes('/unsure')")
+            let keyInCloud = await read("(await (await fetch('/fake-cloud')).text()).includes('sk-fake')")
+            check("키는 서버로 가지 않음", uploaded && keyInCloud == "false")
+            await press("닫기")
+            _ = await waitUntil("!!document.querySelector('textarea')")
+            await picture("asking")
+            await press("설정")
+            _ = await waitUntil("!!document.querySelector('.miniset')")
+            await press("로그아웃")
+            check("로그아웃하면 이 맥의 키도 지우고 로그인 화면으로", await waitUntil("!!document.querySelector('.consent a[href=\"/privacy.html\"]') && localStorage.getItem('sonia.openai-key') === null"))
+            check("웹은 로그인된 채로 둠 (이 기기만 로그아웃)", await read("await (await fetch('/fake-logout-scope')).text()") == "\"local\"")
+            if failed > 0 { print("      마지막 화면: " + (await read("document.body.innerText + ' | 키 ' + (localStorage.getItem('sonia.openai-key') !== null)")).replacingOccurrences(of: "\n", with: " / ")); await picture("failed") }
             print(failed == 0 ? "모두 통과" : "\(failed)개 실패")
             exit(failed == 0 ? 0 : 1)
         }

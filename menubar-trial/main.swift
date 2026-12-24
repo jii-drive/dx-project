@@ -21,7 +21,8 @@ final class TrialApp: NSObject, NSApplicationDelegate {
     private var isOnIcon = false
 
     init(home: URL) {
-        page = SoniaPage(home: home)
+        // 검사할 때는 실제로 로그인된 저장 공간을 열지 않음
+        page = SoniaPage(home: home, keepsData: !CommandLine.arguments.contains { $0.hasPrefix("--check") })
         miniWindow = MiniWindow(showing: page.webView)
         super.init()
     }
@@ -192,12 +193,12 @@ final class TrialApp: NSObject, NSApplicationDelegate {
         self.isOnIcon = isOnIcon
         hoverTimer?.invalidate()
         guard isOnIcon else {
-            if !isOfferingDrop { hideTimer?.invalidate(); panel.orderOut(nil) }
+            if !isOfferingDrop && !isHandingOver { hideTimer?.invalidate(); panel.orderOut(nil) }
             return
         }
         // 메뉴바는 마우스가 자주 지나가는 자리라 0.5초 머물렀을 때만
         hoverTimer = Timer.scheduledTimer(withTimeInterval: 0.5, repeats: false) { [weak self] _ in
-            guard let self, self.isOnIcon, !self.miniWindow.isVisible, NSEvent.pressedMouseButtons == 0 else { return }
+            guard let self, self.isOnIcon, !self.isHandingOver, !self.miniWindow.isVisible, NSEvent.pressedMouseButtons == 0 else { return }
             self.note("호버 → 말풍선")
             self.show(.says("정리할 게 있다면\n언제든 맡겨 주세요!"), hideAfter: 4)
         }
