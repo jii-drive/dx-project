@@ -48,7 +48,8 @@ export class SpecialSites {
   /** 유튜브 페이지에서 제목과 "더보기" 설명. 찾지 못하면 null */
   static youTubeInfo(html: string, maxTextChars: number): PageInfo | null {
     const text = SpecialSites.jsonText(html, 'shortDescription');
-    const details = html.indexOf('"videoDetails"');
+    // 사람인지 묻는 페이지에는 영상 정보가 빠지고, 같은 이름의 다른 칸 뒤로 "좋아요 3250만" 단추가 옴 → 영상 번호로 시작하는 진짜 칸만 믿음
+    const details = html.indexOf('"videoDetails":{"videoId"');
     const title = (details >= 0 && SpecialSites.jsonText(html.slice(details, details + 5000), 'title')) || '';
     if (!title && !text) return null;
     const description = PageInfoExtractor.clean(text ?? '');

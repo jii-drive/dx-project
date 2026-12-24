@@ -128,6 +128,14 @@ describe('특별한 사이트 (네이버 블로그 · 유튜브)', () => {
     expect((await new PageRelay({ timeoutMs: 1000, maxBytes: 1000, maxTextChars: 1000 }, async () => new Response('', { status: 429 })).relay(ask('https://youtu.be/dQw4w9WgXcQ'))).status).toBe(502);
   });
 
+  it('영상 정보가 빠진 유튜브 페이지에서 "좋아요" 수를 제목으로 읽지 않고, 공식 제목 주소로 간다', async () => {
+    const withoutDetails = '<script>{"videoDetails":{"playerOverlayVideoDetailsRenderer":{"title":{"simpleText":"진짜 제목"}}},"x":{"iconName":"LIKE","title":"3250만"}}</script>';
+    const relay = new PageRelay({ timeoutMs: 1000, maxBytes: 5000, maxTextChars: 1000 }, async (url) =>
+      url.includes('/oembed') ? new Response('{"title":"진짜 제목"}') : new Response(withoutDetails, { headers: { 'Content-Type': 'text/html' } }),
+    );
+    expect(await (await relay.relay(ask('https://youtu.be/9bZkp7q19f0'))).json()).toMatchObject({ title: '진짜 제목' });
+  });
+
   it('줄인 주소가 네이버 블로그로 이어지면 글이 든 주소로 한 번 더 연다', async () => {
     const opened: string[] = [];
     const relay = new PageRelay({ timeoutMs: 1000, maxBytes: 100_000, maxTextChars: 1000 }, async (url) => {
