@@ -1,4 +1,6 @@
+import type { PageInfo } from '../ports/PageReader';
 import { PageInfoExtractor } from './PageInfoExtractor';
+import { SpecialSites } from './SpecialSites';
 
 export type PageFetch = (url: string, init: RequestInit) => Promise<Response>;
 
@@ -7,6 +9,8 @@ export interface PageRelayRules {
   timeoutMs: number;
   /** 읽는 최대 크기(바이트). 큰 파일을 끝까지 받지 않으려고 */
   maxBytes: number;
+  /** 사서에게 줄 본문의 최대 글자 수 */
+  maxTextChars: number;
 }
 
 /**
@@ -25,7 +29,6 @@ export class PageRelay {
   constructor(
     private readonly rules: PageRelayRules,
     private readonly pageFetch: PageFetch = (url, init) => fetch(url, init),
-    private readonly extractor = new PageInfoExtractor(),
   ) {}
 
   handles(request: Request): boolean {
@@ -47,16 +50,17 @@ export class PageRelay {
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), this.rules.timeoutMs);
     try {
-      const page = await this.pageFetch(target.toString(), {
-        // 평범한 브라우저처럼 보여야 제목 · 설명을 주는 사이트가 많음. 쿠키 · 로그인 정보는 보내지 않음
-        headers: { 'User-Agent': 'Mozilla/5.0 (compatible; SoniaLibrarian/1.0)', Accept: 'text/html', 'Accept-Language': 'ko,en;q=0.8' },
-        redirect: 'follow',
-        signal: controller.signal,
-      });
+      let page = await this.open(SpecialSites.readableAddress(target), controller.signal);
+      // 줄인 주소(naver.me 등)는 열어 봐야 진짜 주소를 앎: 따로 읽어야 하는 사이트였으면 그 주소로 한 번 더 엶
+      const arrivedAt = page.url ? new URL(page.url) : null;
+      const better = arrivedAt && SpecialSites.readableAddress(arrivedAt);
+      if (arrivedAt && better && better.hostname !== arrivedAt.hostname && PageRelay.isPublicWebAddress(better)) {
+        await page.body?.cancel().catch(() => undefined);
+        page = await this.open(better, controller.signal);
+      }
       if (!page.ok) return PageRelay.answer(502, { error: `페이지가 ${page.status}로 답했어요` });
       if (!(page.headers.get('Content-Type') ?? '').includes('html')) return PageRelay.answer(415, { error: '글 페이지가 아니에요' });
-      const html = await this.readUpTo(page, this.rules.maxBytes);
-      return PageRelay.answer(200, this.extractor.extract(html));
+      return PageRelay.answer(200, await this.infoFrom(page, page.url ? new URL(page.url) : target));
     } catch {
       return PageRelay.answer(504, { error: controller.signal.aborted ? '페이지가 너무 오래 걸려요' : '페이지를 열지 못했어요' });
     } finally {
@@ -64,21 +68,57 @@ export class PageRelay {
     }
   }
 
-  /** 앞부분만 읽고 멈춤 (제목 · 설명은 대개 앞에 있음) */
-  private async readUpTo(page: Response, maxBytes: number): Promise<string> {
+  private open(url: URL, signal: AbortSignal): Promise<Response> {
+    return this.pageFetch(url.toString(), {
+      // 평범한 브라우저처럼 보여야 제목 · 설명을 주는 사이트가 많음. 쿠키 · 로그인 정보는 보내지 않음
+      headers: { 'User-Agent': 'Mozilla/5.0 (compatible; SoniaLibrarian/1.0)', Accept: 'text/html', 'Accept-Language': 'ko,en;q=0.8' },
+      redirect: 'follow',
+      signal,
+    });
+  }
+
+  private async infoFrom(page: Response, address: URL): Promise<PageInfo> {
+    const { maxBytes, maxTextChars } = this.rules;
+    const isVideo = SpecialSites.youTubeVideoId(address) !== null;
+    const html = await this.readUpTo(page, maxBytes, isVideo ? SpecialSites.hasWholeVideoDescription : undefined);
+    // 유튜브의 보통 본문은 약관 글뿐이라, 영상 정보를 못 찾으면 본문 없이 제목 · 설명만 돌려줌
+    if (isVideo) return SpecialSites.youTubeInfo(html, maxTextChars) ?? { ...new PageInfoExtractor(maxTextChars).extract(html), text: '' };
+    return new PageInfoExtractor(maxTextChars).extract(html);
+  }
+
+  /** 정한 크기까지, 또는 필요한 것을 다 받을 때까지만 읽고 멈춤 */
+  private async readUpTo(page: Response, maxBytes: number, isEnough?: (html: string) => boolean): Promise<string> {
     if (!page.body) return '';
     const reader = page.body.getReader();
-    const decoder = new TextDecoder();
+    let decoder: TextDecoder | null = null;
     let html = '';
     let received = 0;
+    let checkedAt = 0;
     while (received < maxBytes) {
       const { done, value } = await reader.read();
       if (done) break;
       received += value.length;
+      decoder ??= PageRelay.decoderFor(page.headers.get('Content-Type') ?? '', value);
       html += decoder.decode(value, { stream: true });
+      // 받을 때마다 처음부터 찾으면 느려서, 128KB마다 한 번만 확인
+      if (isEnough && received - checkedAt >= 128 * 1024) {
+        checkedAt = received;
+        if (isEnough(html)) break;
+      }
     }
     await reader.cancel().catch(() => undefined);
     return html;
+  }
+
+  /** 오래된 한국 사이트는 EUC-KR로 적혀 있어, 적힌 글자 방식에 맞춰 풂 (모르는 방식이면 UTF-8) */
+  private static decoderFor(contentType: string, firstBytes: Uint8Array): TextDecoder {
+    const start = new TextDecoder('latin1').decode(firstBytes.slice(0, 4096));
+    const charset = (contentType.match(/charset=["']?([\w-]+)/i) ?? start.match(/<meta[^>]+charset=["']?([\w-]+)/i) ?? [])[1];
+    try {
+      return new TextDecoder(charset ?? 'utf-8');
+    } catch {
+      return new TextDecoder();
+    }
   }
 
   /** 공개된 웹 주소인가: http(s)이고, 내 컴퓨터 · 사내망 · 숫자만 쓴 사설 주소가 아님 */

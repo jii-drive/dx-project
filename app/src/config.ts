@@ -60,6 +60,10 @@ export const SONIA_SETTINGS = {
   branchChoicesBeforeNotAsking: 2,
   /** 링크 읽기: 중계가 페이지를 읽는 데 기다리는 밀리초 (넘으면 주소만으로 판단) */
   pageReadTimeoutMs: 6000,
+  /** 링크 읽기: 페이지를 받는 최대 크기(바이트). 본문이 뒤쪽에 있는 큰 페이지(레시피 · 유튜브)까지 (12/24, 400KB에서 늘림) */
+  pageReadMaxBytes: 1536 * 1024,
+  /** 링크 읽기: 사서(AI)에게 줄 본문의 최대 글자 수. 늘리면 더 꼼꼼해지고 비용 · 시간이 늘어남 (12/24, 3,000자에서 늘림) */
+  pageTextMaxChars: 12000,
 };
 
 export type SoniaSettings = typeof SONIA_SETTINGS;

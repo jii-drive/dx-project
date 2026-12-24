@@ -11,9 +11,9 @@
 export interface PageInfo {
   /** 페이지 제목 (og:title 또는 <title>) */
   title: string;
-  /** 검색 결과에 보이는 짧은 설명 (og:description 또는 meta description) */
+  /** 검색 결과에 보이는 짧은 설명 (og:description 또는 meta description). 유튜브는 영상 아래 "더보기" 설명 */
   description: string;
-  /** 본문 앞부분 (태그를 걷어 낸 글, 최대 약 3,000자). 영상 · 로그인 페이지는 비어 있을 수 있음 */
+  /** 메뉴 · 광고를 뺀 본문 (태그를 걷어 낸 글, 최대 글자 수는 설정 pageTextMaxChars). 영상 · 로그인 페이지는 비어 있을 수 있음 */
   text: string;
 }
 

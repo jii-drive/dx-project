@@ -1,5 +1,6 @@
 import { defineConfig, type Plugin } from 'vite';
 import preact from '@preact/preset-vite';
+import { SONIA_SETTINGS } from './src/config';
 import { PageRelay } from './src/relay/PageRelay';
 
 /**
@@ -7,7 +8,11 @@ import { PageRelay } from './src/relay/PageRelay';
  * 배포에서는 Cloudflare Worker(src/worker.ts)가, 여기서는 같은 PageRelay를 Node에서 돌립니다.
  */
 function pageRelayForDevServer(): Plugin {
-  const pageRelay = new PageRelay({ timeoutMs: 6000, maxBytes: 400 * 1024 });
+  const pageRelay = new PageRelay({
+    timeoutMs: SONIA_SETTINGS.pageReadTimeoutMs,
+    maxBytes: SONIA_SETTINGS.pageReadMaxBytes,
+    maxTextChars: SONIA_SETTINGS.pageTextMaxChars,
+  });
   return {
     name: 'sonia-page-relay',
     configureServer(server) {

@@ -58,6 +58,6 @@ npm run build      # 타입 검사 후 dist/ 에 정적 파일
 - Cloudflare Workers & Pages → `sonia` (Workers). GitHub `jii-drive/dx-project`의 `main`에 푸시하면 자동으로 다시 배포
 - 설정: Path `app` · Build command `npm run build` · Deploy command `npx wrangler deploy` (설정은 `wrangler.jsonc`) · Preview builds 끔 · Cloudflare Access 끔
 - AI 중계 (12/23): OpenAI가 거절 답에 CORS 헤더를 붙이지 않아, 앱은 `/api/ai/chat`(`src/worker.ts` · `src/relay/AiRelay.ts`)으로 부릅니다. 키는 지나가기만 하고 저장 · 기록하지 않습니다. 내 컴퓨터에서는 `vite.config.ts`의 proxy가 같은 일을 합니다
-- 링크 페이지 읽기 (12/23): `/api/page/read`(`src/relay/PageRelay.ts`)가 링크 페이지를 쿠키 없이 열어 제목 · 설명 · 본문 앞부분만 돌려줍니다. AI 도움을 켠 사람만 씁니다. 사서가 할 일은 `src/ai/link-reading-skill.md`(마크다운)에 있고, 고친 뒤 `tests/fixtures/link-samples.md`로 맞힌 수를 셉니다
+- 링크 페이지 읽기 (12/23): `/api/page/read`(`src/relay/PageRelay.ts`)가 링크 페이지를 쿠키 없이 열어 제목 · 설명 · 본문만 돌려줍니다. 본문은 메뉴 · 광고를 뺀 앞 12,000자까지이고(설정 `pageTextMaxChars`), 네이버 블로그 · 유튜브처럼 따로 읽어야 하는 곳은 `src/relay/SpecialSites.ts`에 모아 둡니다(12/24). AI 도움을 켠 사람만 씁니다. 사서가 할 일은 `src/ai/link-reading-skill.md`(마크다운)에 있고, 고친 뒤 `tests/fixtures/link-samples.md`로 맞힌 수를 셉니다
 - 저장소에 `wrangler` 설정 파일이 없어서 배포 로그에 `workers_dev` · `preview_urls` 기본값 경고가 나옴 (문제없음). 설정을 더 바꿀 일이 생기면 `app/wrangler.jsonc`로 옮김
 - Supabase 값(`VITE_SUPABASE_URL` · `VITE_SUPABASE_ANON_KEY`)은 빌드할 때 들어가므로 Settings → Build의 **빌드 변수**에 넣고 다시 배포 (런타임 변수가 아님)

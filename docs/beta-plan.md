@@ -101,6 +101,13 @@ app/
 
 만든 것 (12/23): 페이지 읽기 중계 `app/src/relay/PageRelay.ts` · skill `app/src/ai/link-reading-skill.md` · 묻기와 갈래 다시 정리 `HandOffService.chooseBranch` · 갈래 습관 `BranchHabits`(기준 설정 `branchChoicesBeforeNotAsking`) · 습득할 때 위키 `GrowthKeeper.absorbKnowledge` · 시험 링크 묶음 `app/tests/fixtures/link-samples.md`
 
+**정리의 질 높이기 (12/24 기획자 결정, 4단계).** 갈래 나누기는 괜찮지만 할 일 · 지식 정리가 아쉬워 원인을 보니, skill보다 먼저 사서가 받는 본문과 답하는 칸이 문제였습니다.
+
+1. **본문 제대로 읽기 (만듦):** 본문 상자를 찾아 메뉴 · 광고를 뺌, 레시피는 재료 · 순서를 맨 앞에, 네이버 블로그는 글이 든 모바일 주소로, 유튜브는 "더보기" 설명을 읽음(영상 속 말은 못 읽음), 본문 3,000자 → 12,000자. `PageInfoExtractor` · `SpecialSites`
+2. 답하는 칸 넓히기: 할 일에 준비물 · 단계별 설명, 지식에 한 줄 결론 · 소제목별 정리. 위키에는 다시 줄이지 않고 넣음
+3. skill을 갈래 정하기와 종류별 정리(레시피 · 공고 · 방법 글 · 지식)로 나누기
+4. 같은 링크로 전후 비교. 그래도 아쉬우면 AI 모델을 바꿈
+
 문제: 사서가 링크 주소 글자만 보고 갈래를 정해, 단서가 없으면 거의 모두 지식이 됨(AI · 규칙 모두).
 
 | 정한 것 | 내용 |
