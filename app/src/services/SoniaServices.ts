@@ -109,7 +109,7 @@ export class SoniaServices {
       ids: parts.ids,
       timers: parts.timers,
       pageVisibility: parts.pageVisibility,
-      createEmptyLibrary: () => this.factory.createEmptyLibrary(),
+      createLibraryAwaitingSetup: () => this.factory.createLibraryAwaitingSetup(),
       settings: this.settings,
     });
   }

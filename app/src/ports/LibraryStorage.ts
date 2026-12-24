@@ -29,4 +29,9 @@ export interface SyncLedger {
   /** 마지막으로 서버와 맞췄을 때 서버 도서관의 revision */
   knownCloudRevision: number;
   lastSyncedAt: Timestamp | null;
+  /**
+   * 마지막으로 맞췄을 때 도서관의 지문 (12/24). 지금 도서관의 지문과 같으면 아직 못 올린 고침이 없는 것이라 서버 것을 그대로 따름.
+   * 없으면(옛 장부) 고친 것이 있다고 보고 합침
+   */
+  syncedFingerprint?: string | null;
 }

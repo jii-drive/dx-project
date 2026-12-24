@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { LibraryIdentity } from '../src/domain/LibraryIdentity';
 import type { SyncNotice } from '../src/services/LibrarySync';
 import { FakeAccount, FakeCloud, TestDevice } from './testWorld';
 
@@ -61,7 +62,7 @@ describe('LibrarySync: 브라우저 우선 동기화', () => {
     expect(desktop.storage.library?.items.length).toBe(1); // 이 기기에도 저장됨
   });
 
-  it('처음 로그인 때 양쪽에 책이 있으면 먼저 묻고, 합치기를 고르면 모두 합쳐진다', async () => {
+  it('처음 로그인 때 양쪽에 책이 있으면 먼저 묻고, 고르기 전에는 아무것도 바꾸지 않는다', async () => {
     const { account, cloud, makeDevice } = world();
     const laptop = makeDevice('A');
     await startLibraryWithMemo(laptop, '이력서 고치기');
@@ -70,18 +71,10 @@ describe('LibrarySync: 브라우저 우선 동기화', () => {
 
     const desktop = makeDevice('B');
     await startLibraryWithMemo(desktop, '장보기');
-    const notices: SyncNotice[] = [];
-    desktop.services.sync.onNotice((n) => notices.push(n));
     await desktop.services.sync.start();
     expect(desktop.services.sync.status).toMatchObject({ kind: 'firstSignInChoiceNeeded', itemsOnThisDevice: 1, itemsInAccount: 1 });
     expect(titles(desktop)).toEqual(['장보기']); // 묻는 동안은 아무것도 바꾸지 않음
     expect(cloud.documentOf('user-1').items.length).toBe(1);
-
-    await desktop.services.sync.continueFirstSignIn('mergeBoth');
-    expect(notices[0]).toMatchObject({ kind: 'mergedOnFirstSignIn', itemsAfterMerge: 2 });
-    expect(titles(desktop)).toEqual(['이력서 고치기', '장보기']);
-    await laptop.services.sync.syncNow();
-    expect(titles(laptop)).toEqual(['이력서 고치기', '장보기']);
   });
 
   it('처음 로그인 때 "계정 것 쓰기" · "이 브라우저 것 올리기"', async () => {
@@ -233,7 +226,7 @@ describe('LibrarySync: 브라우저 우선 동기화', () => {
     await startLibraryWithMemo(shared, '이력서 고치기');
     account.signInAs('user-1');
     await shared.services.sync.start();
-    await shared.services.sync.signOut(true);
+    await shared.services.sync.signOut({ keepLibraryOnThisDevice: true });
 
     account.signInAs('user-2');
     await shared.services.sync.syncNow();
@@ -246,13 +239,13 @@ describe('LibrarySync: 브라우저 우선 동기화', () => {
     expect(cloud.documentOf('user-1').items.length).toBe(1); // 첫 계정의 도서관은 그대로
   });
 
-  it('로그아웃하며 지우기를 고르면 이 브라우저에 남기지 않는다 (서버에는 남음)', async () => {
+  it('로그아웃하면 이 브라우저의 사본을 지운다 (서버에는 남음)', async () => {
     const { account, cloud, makeDevice } = world();
     const device = makeDevice('A');
     await startLibraryWithMemo(device, '이력서 고치기');
     account.signInAs('user-1');
     await device.services.sync.start();
-    await device.services.sync.signOut(false);
+    await device.services.sync.signOut();
     expect(device.storage.library).toBeNull();
     expect(device.storage.ledger).toBeNull();
     expect(cloud.documentOf('user-1').items.length).toBe(1);
@@ -268,6 +261,127 @@ describe('LibrarySync: 브라우저 우선 동기화', () => {
     expect(cloud.rows.has('user-1')).toBe(false);
     expect(device.services.keeper.current!.items.length).toBe(1);
     expect(device.services.sync.status.kind).toBe('signedOut');
+  });
+
+  it('못 올린 고침이 없으면 합치지 않고 서버의 도서관을 그대로 따른다', async () => {
+    const { account, cloud, makeDevice } = world();
+    const laptop = makeDevice('A');
+    await startLibraryWithMemo(laptop, '이력서 고치기');
+    account.signInAs('user-1');
+    await laptop.services.sync.start();
+    // 서버에서 책이 사라짐 (방출 기록 없이). 예전처럼 합치면 이 기기의 사본이 되살림
+    const row = cloud.rows.get('user-1')!;
+    cloud.rows.set('user-1', { document: { ...(row.document as object), items: [] }, revision: row.revision + 1 });
+    await laptop.services.sync.syncNow();
+    expect(titles(laptop)).toEqual([]);
+    expect(cloud.documentOf('user-1').items).toEqual([]);
+  });
+
+  describe('처음부터 다시 시작 (12/24)', () => {
+    /** 같은 계정에 이어진 기기 둘 */
+    async function twoLinkedDevices() {
+      const w = world();
+      const laptop = w.makeDevice('A');
+      await startLibraryWithMemo(laptop, '이력서 고치기');
+      w.account.signInAs('user-1');
+      await laptop.services.sync.start();
+      const menuBar = w.makeDevice('B');
+      await menuBar.services.sync.start();
+      return { ...w, laptop, menuBar };
+    }
+
+    it('서버와 이 기기를 함께 비우고, 로그인은 그대로 온보딩을 기다린다', async () => {
+      const { cloud, laptop } = await twoLinkedDevices();
+      await laptop.services.sync.startOver();
+      expect(cloud.documentOf('user-1')).toMatchObject({ items: [], shelves: [], stamps: [], awaitingSetup: true });
+      expect(laptop.storage.library).toMatchObject({ items: [], awaitingSetup: true });
+      expect(laptop.services.sync.status.kind).toBe('upToDate');
+    });
+
+    it('못 올린 고침이 있던 다른 기기도 새 도서관을 따르고, 옛 책을 되살리지 않는다', async () => {
+      const { cloud, laptop, menuBar } = await twoLinkedDevices();
+      const notices: SyncNotice[] = [];
+      menuBar.services.sync.onNotice((n) => notices.push(n));
+      await handOffMemo(menuBar, '장보기'); // 아직 올리지 않음
+      await laptop.services.sync.startOver();
+      await menuBar.services.sync.syncNow();
+      expect(titles(menuBar)).toEqual([]);
+      expect(cloud.documentOf('user-1').items).toEqual([]);
+      expect(notices).toEqual([{ kind: 'libraryStartedOverElsewhere' }]);
+    });
+
+    it('번호가 없던 옛 도서관의 사본도 되살리지 않는다', async () => {
+      const { cloud, laptop, menuBar } = await twoLinkedDevices();
+      const { libraryId: _, ...old } = menuBar.services.keeper.current!;
+      cloud.rows.set('user-1', { document: structuredClone(old), revision: 9 });
+      for (const device of [laptop, menuBar]) {
+        await device.services.keeper.replace(structuredClone(old));
+        device.storage.ledger = { ...device.storage.ledger!, syncedFingerprint: undefined }; // 옛 장부
+        await device.services.sync.syncNow();
+        expect(titles(device)).toEqual(['이력서 고치기']);
+      }
+      await handOffMemo(menuBar, '장보기');
+      await laptop.services.sync.startOver();
+      await menuBar.services.sync.syncNow();
+      expect(titles(menuBar)).toEqual([]);
+    });
+
+    it('다시 온보딩하면 다른 기기도 새 도서관을 받는다', async () => {
+      const { laptop, menuBar } = await twoLinkedDevices();
+      await laptop.services.sync.startOver();
+      const { keeper, factory, sync } = laptop.services;
+      await keeper.replace(LibraryIdentity.keep(factory.createEmptyLibrary({ libName: '새 도서관', shelfKinds: ['work'] }), keeper.current!));
+      await handOffMemo(laptop, '운동하기');
+      await sync.syncNow();
+      await menuBar.services.sync.syncNow();
+      expect(menuBar.services.keeper.current).toMatchObject({ libName: '새 도서관' });
+      expect(menuBar.services.keeper.current!.awaitingSetup).toBeUndefined();
+      expect(titles(menuBar)).toEqual(['운동하기']);
+    });
+
+    it('서버에 닿지 않으면 아무것도 지우지 않는다', async () => {
+      const { cloud, laptop } = await twoLinkedDevices();
+      cloud.offline = true;
+      await expect(laptop.services.sync.startOver()).rejects.toThrow();
+      expect(titles(laptop)).toEqual(['이력서 고치기']);
+    });
+
+    it('로그인하지 않았으면 이 기기의 도서관만 지운다', async () => {
+      const { cloud, makeDevice } = world();
+      const device = makeDevice('A');
+      await startLibraryWithMemo(device, '이력서 고치기');
+      await device.services.sync.startOver();
+      expect(device.storage.library).toBeNull();
+      expect(cloud.saveCalls).toBe(0);
+    });
+  });
+
+  it('백업을 불러온 뒤 맞춰도 불러온 책이 서버 것으로 되돌아가지 않는다', async () => {
+    const { account, cloud, makeDevice } = world();
+    const laptop = makeDevice('A');
+    await startLibraryWithMemo(laptop, '이력서 고치기');
+    const backup = structuredClone(laptop.services.keeper.current!);
+    account.signInAs('user-1');
+    await laptop.services.sync.start();
+    await laptop.services.sync.startOver();
+    await laptop.services.keeper.replace(backup, 'import');
+    await laptop.services.sync.syncNow();
+    expect(titles(laptop)).toEqual(['이력서 고치기']);
+    expect(cloud.documentOf('user-1').items.length).toBe(1);
+  });
+
+  it('로그아웃하기 전에 못 올린 고침이 있는지 알 수 있다', async () => {
+    const { account, cloud, makeDevice } = world();
+    const device = makeDevice('A');
+    await startLibraryWithMemo(device, '이력서 고치기');
+    account.signInAs('user-1');
+    await device.services.sync.start();
+    await handOffMemo(device, '장보기');
+    cloud.offline = true;
+    expect(await device.services.sync.uploadEverythingBeforeSignOut()).toBe(false);
+    cloud.offline = false;
+    expect(await device.services.sync.uploadEverythingBeforeSignOut()).toBe(true);
+    expect(cloud.documentOf('user-1').items.length).toBe(2);
   });
 
   it('저장에 실패하면 화면에 반영하지 않는다', async () => {

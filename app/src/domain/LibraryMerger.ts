@@ -31,6 +31,19 @@ export class LibraryMerger {
     return LibraryMerger.stableJson(a) === LibraryMerger.stableJson(b);
   }
 
+  /** 내용의 지문. "마지막으로 서버와 맞춘 뒤 고친 것이 있는가"를 도서관 전체를 두 벌 두지 않고 알기 위해 씀 (12/24) */
+  static fingerprintOf(library: Library): string {
+    const text = LibraryMerger.stableJson(library);
+    let a = 0xdeadbeef;
+    let b = 0x41c6ce57;
+    for (let i = 0; i < text.length; i++) {
+      const code = text.charCodeAt(i);
+      a = Math.imul(a ^ code, 2654435761);
+      b = Math.imul(b ^ code, 1597334677);
+    }
+    return `${text.length}-${(a >>> 0).toString(36)}-${(b >>> 0).toString(36)}`;
+  }
+
   private static stableJson(value: unknown): string {
     if (Array.isArray(value)) return `[${value.map((v) => LibraryMerger.stableJson(v)).join(',')}]`;
     if (value && typeof value === 'object') {
@@ -60,6 +73,10 @@ export class LibraryMerger {
 
     const library: Library = {
       schemaVersion: mine.schemaVersion,
+      // 번호가 다른 도서관은 부르는 쪽(LibrarySync · LibraryKeeper)이 합치지 않음. 한쪽이 옛 도서관이라 번호가 없으면 있는 쪽 (12/24)
+      ...(mine.libraryId || theirs.libraryId ? { libraryId: [mine.libraryId, theirs.libraryId].filter((id): id is string => !!id).sort()[0] } : {}),
+      // 한쪽에서라도 온보딩을 마쳤으면 마친 것
+      ...(mine.awaitingSetup && theirs.awaitingSetup ? { awaitingSetup: true as const } : {}),
       libName: newerSettings.libName,
       librarianName: newerSettings.librarianName,
       telemetryConsent: newerSettings.telemetryConsent,

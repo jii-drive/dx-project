@@ -1,7 +1,7 @@
 import { useState } from 'preact/hooks';
 import { SCREEN_TEXT, SONIA_SETTINGS, SHELF_KINDS, SHELF_KINDS_TO_OFFER } from '../config';
 import type { NewLibraryChoices } from '../domain/LibraryFactory';
-import { SignInWithConsent } from './AccountWindow';
+import { SignInWithConsent, useSyncStatus } from './AccountWindow';
 import { useSonia } from './SoniaContext';
 
 /**
@@ -11,6 +11,7 @@ import { useSonia } from './SoniaContext';
  */
 export function Onboard({ onDone }: { onDone: (choices: NewLibraryChoices) => void }) {
   const { sync } = useSonia();
+  const syncStatus = useSyncStatus();
   const [libName, setLib] = useState('');
   const [son, setSon] = useState('');
   const [kinds, setKinds] = useState<string[]>([]);
@@ -56,7 +57,8 @@ export function Onboard({ onDone }: { onDone: (choices: NewLibraryChoices) => vo
       <button class="btn pri" onClick={submit}>
         도서관 열기
       </button>
-      {sync.canSignIn && (
+      {'account' in syncStatus && <p class="cap" style={{ marginTop: '12px' }}>{syncStatus.account.email ?? 'Google 계정'}으로 로그인되어 있어요. 새 도서관은 이 계정에 저장돼요.</p>}
+      {syncStatus.kind === 'signedOut' && (
         <div style={{ marginTop: '16px' }}>
           <p class="cap">다른 기기에서 쓰던 도서관이 있나요? Google로 로그인하면 불러올 수 있어요.</p>
           <SignInWithConsent buttonLabel="Google로 로그인해 불러오기" onSignIn={() => void sync.signInWithGoogle()} />

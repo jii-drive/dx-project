@@ -23,6 +23,7 @@ export class LibraryFactory {
     const kinds = (choices.shelfKinds ?? []).filter((kind) => SHELF_KINDS[kind]).slice(0, this.settings.maxShelvesAtStart);
     return {
       schemaVersion: SCHEMA_VERSION,
+      libraryId: this.ids.nextId(),
       libName: choices.libName?.trim() || SCREEN_TEXT.defaultLibraryName,
       librarianName: choices.librarianName?.trim() || SCREEN_TEXT.defaultLibrarianName,
       createdAt: today,
@@ -35,6 +36,11 @@ export class LibraryFactory {
       telemetryConsent: null,
       settingsUpdatedAt: now,
     };
+  }
+
+  /** "처음부터 다시 시작"한 도서관: 새 번호만 있고 비어 있으며, 온보딩을 기다림 */
+  createLibraryAwaitingSetup(): Library {
+    return { ...this.createEmptyLibrary(), awaitingSetup: true };
   }
 
   createShelf(kind: string): Shelf {

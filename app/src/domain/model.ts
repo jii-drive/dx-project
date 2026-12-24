@@ -190,6 +190,10 @@ export interface RemovedItem {
 
 export interface Library {
   schemaVersion: number;
+  /** 도서관의 번호 (12/24, LibraryIdentity). 처음부터 다시 시작하면 바뀜. 옛 도서관에는 없음 */
+  libraryId?: string;
+  /** 처음부터 다시 시작한 뒤 아직 이름 · 서가를 고르지 않음 → 온보딩을 보여 줌 (12/24) */
+  awaitingSetup?: true;
   libName: string;
   librarianName: string;
   createdAt: Day;

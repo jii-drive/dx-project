@@ -12,20 +12,23 @@ export type SaveLibrary = (library: Library, origin?: 'thisDevice' | 'import') =
  * 도서관 열기 · 저장 · 동기화 시작. 큰 창(App)과 작은 창(Mini)이 같은 길로 엽니다.
  * 화면이 그리는 도서관은 언제나 LibraryKeeper가 알려 준 것입니다.
  */
+/** 처음부터 다시 시작한 뒤 아직 온보딩하지 않은 도서관이면 첫 화면, 아니면 도서관 (12/24) */
+const stageFor = (library: Library): Opening => (library.awaitingSetup ? { stage: 'firstVisit' } : { stage: 'ready', library });
+
 export function useLibrary() {
   const sonia = useSonia();
   const [opening, setOpening] = useState<Opening>({ stage: 'opening' });
   const [lastSaveFailed, setLastSaveFailed] = useState(false);
 
   useEffect(() => {
-    const stopListening = sonia.keeper.subscribe((library) => setOpening({ stage: 'ready', library }));
+    const stopListening = sonia.keeper.subscribe((library) => setOpening(stageFor(library)));
     void openLibrary();
     // 다른 창에서 "이 브라우저에서 지우기"를 고르면 이 창도 처음부터 다시 엶
     const stopWatchingForget = sonia.keeper.onForgottenInAnotherWindow(() => location.reload());
     // 켜 둔 채 날이 바뀌어도(작은 창은 하루 종일 켜 두기 쉬움) 창으로 돌아오면 오늘 추천을 새로 고름
     const refreshWhenBack = () => {
       const current = sonia.keeper.current;
-      if (document.visibilityState !== 'visible' || !current || current.recommendations.day === sonia.clock.today()) return;
+      if (document.visibilityState !== 'visible' || !current || current.awaitingSetup || current.recommendations.day === sonia.clock.today()) return;
       void sonia.keeper.replace(sonia.recommender.refreshForToday(current).library);
     };
     document.addEventListener('visibilitychange', refreshWhenBack);
@@ -42,9 +45,9 @@ export function useLibrary() {
         const saved = await sonia.keeper.loadFromThisDevice();
         if (saved) {
           // 날이 바뀌었으면 오늘 추천을 새로 고름 (고를 게 바뀌었을 때만 저장)
-          const refreshed = sonia.recommender.refreshForToday(saved).library;
+          const refreshed = saved.awaitingSetup ? saved : sonia.recommender.refreshForToday(saved).library;
           if (refreshed !== saved) await sonia.keeper.replace(refreshed);
-          setOpening({ stage: 'ready', library: sonia.keeper.current ?? saved });
+          setOpening(stageFor(sonia.keeper.current ?? saved));
         } else {
           setOpening({ stage: 'firstVisit' });
         }

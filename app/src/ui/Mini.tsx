@@ -99,7 +99,7 @@ function MenuBarSignIn({ otherAccount }: { otherAccount: string | null }) {
         {problem && <div class="err">{problem}</div>}
         {otherAccount ? (
           <div class="actions">
-            <button class="btn" disabled={working} onClick={() => run(() => sync.signOut(true))}>로그아웃</button>
+            <button class="btn" disabled={working} onClick={() => run(() => sync.signOut({ keepLibraryOnThisDevice: true }))}>로그아웃</button>
             <button class="btn pri" disabled={working} onClick={() => run(() => sync.openAccountLibraryInsteadOfThisDevice())}>이 계정의 도서관 열기</button>
           </div>
         ) : (
@@ -242,10 +242,9 @@ function MiniDesk({ library, saveLibrary, lastSaveFailed }: { library: Library; 
   /** 메뉴바 앱에서 로그아웃: 이 맥의 사본과 AI 키를 지움. 아직 서버에 못 올린 것이 있으면 잃게 되므로 막음 */
   const [signOutProblem, setSignOutProblem] = useState('');
   const signOutOfMenuBar = async () => {
-    await sync.syncNow();
-    if (sync.status.kind !== 'upToDate') return setSignOutProblem('아직 서버에 올리지 못한 책이 있어요. 인터넷이 이어지면 다시 눌러 주세요.');
+    if (!(await sync.uploadEverythingBeforeSignOut())) return setSignOutProblem('아직 서버에 올리지 못한 책이 있어요. 인터넷이 이어지면 다시 눌러 주세요.');
     aiKeys.forget();
-    await sync.signOut(false);
+    await sync.signOut();
     location.reload();
   };
 

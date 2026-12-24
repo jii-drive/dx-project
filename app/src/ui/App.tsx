@@ -1,6 +1,9 @@
 import { SCREEN_TEXT } from '../config';
+import { useRef } from 'preact/hooks';
+import { LibraryIdentity } from '../domain/LibraryIdentity';
 import type { NewLibraryChoices } from '../domain/LibraryFactory';
 import { BrowserTools } from './BrowserTools';
+import { useSyncStatus } from './AccountWindow';
 import { Home } from './Home';
 import { Onboard } from './Onboard';
 import { useSonia } from './SoniaContext';
@@ -17,9 +20,18 @@ export function App() {
   const { opening, saveLibrary, lastSaveFailed } = useLibrary();
 
   const openNewLibrary = (choices: NewLibraryChoices) => {
-    const library = sonia.factory.createEmptyLibrary(choices);
+    const fresh = sonia.factory.createEmptyLibrary(choices);
+    // 처음부터 다시 시작한 뒤라면 그 번호를 이어받음. 번호가 다르면 동기화가 다른 도서관으로 보고 되돌림
+    const library = sonia.keeper.current ? LibraryIdentity.keep(fresh, sonia.keeper.current) : fresh;
     return saveLibrary(sonia.recommender.refreshForToday(library).library);
   };
+
+  // 로그인한 채 빈 브라우저에서 열면, 계정의 도서관을 받아 보기 전에 "새로 만들기"를 보여 주지 않음.
+  // 한 번 확인한 뒤에는 다시 가리지 않음 (주기적으로 맞출 때마다 온보딩에 적던 것이 사라지지 않게)
+  const syncStatus = useSyncStatus();
+  const accountWasChecked = useRef(false);
+  if (syncStatus.kind === 'unavailable' || (sonia.sync.hasCheckedAccount && syncStatus.kind !== 'syncing')) accountWasChecked.current = true;
+  if (opening.stage === 'firstVisit' && !sonia.keeper.current && !accountWasChecked.current) return <div class="wrap"><p class="cap">도서관을 가져오는 중이에요…</p></div>;
 
   if (opening.stage === 'opening') return <div class="wrap"><p class="cap">도서관을 여는 중이에요…</p></div>;
   if (opening.stage === 'failed')

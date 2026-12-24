@@ -55,11 +55,11 @@ export function AccountButton({ onOpen }: { onOpen: () => void }) {
   );
 }
 
-type AccountStep = 'main' | 'signOut' | 'deleteAccount';
+type AccountStep = 'main' | 'signOut' | 'signOutUnsent' | 'deleteAccount';
 
 /**
  * 계정 창: 로그인 전에는 "무엇이 서버에 가는지" 알리고 Google 로그인,
- * 로그인 뒤에는 동기화 상태 · 지금 맞추기 · 로그아웃(남기기/지우기) · 계정 지우기.
+ * 로그인 뒤에는 동기화 상태 · 지금 맞추기 · 로그아웃(이 브라우저의 사본을 지움) · 계정 지우기.
  */
 export function AccountWindow({ onExportFirst, onClose }: { onExportFirst: () => void; onClose: () => void }) {
   const { sync } = useSonia();
@@ -88,7 +88,7 @@ export function AccountWindow({ onExportFirst, onClose }: { onExportFirst: () =>
     return (
       <Win title="로그인 (선택)" onClose={onClose}>
         <p>로그인하지 않아도 지금처럼 이 브라우저에서 모두 쓸 수 있어요.</p>
-        <p>Google로 로그인하면 도서관을 서버에 백업하고, 다른 브라우저 · 컴퓨터에서도 같은 도서관을 열 수 있어요. 브라우저 데이터를 지워도 잃지 않아요.</p>
+        <p>Google로 로그인하면 도서관을 계정에 저장하고, 다른 브라우저 · 컴퓨터 · 메뉴바 앱에서도 같은 도서관을 열 수 있어요. 브라우저 데이터를 지워도 잃지 않아요.</p>
         <div class="sec">서버에 가는 것</div>
         <ul>
           <li>도서관 전체: 서가 · 자료(제목 · 링크 · 메모 · 할 일) · 위키 · 도장 · 오늘 추천 상태</li>
@@ -105,22 +105,20 @@ export function AccountWindow({ onExportFirst, onClose }: { onExportFirst: () =>
 
   if (status.kind === 'firstSignInChoiceNeeded')
     return (
-      <Win title="두 도서관을 어떻게 할까요?" onClose={onClose}>
+      <Win title="어느 도서관을 쓸까요?" onClose={onClose}>
         <p>
           이 브라우저에 책 {status.itemsOnThisDevice}권, 계정(<b>{status.account.email ?? 'Google 계정'}</b>)에 책 {status.itemsInAccount}권이 있어요.
           아직 아무것도 바꾸지 않았어요.
         </p>
         <ul>
-          <li><b>둘 다 합치기</b>: 자료 · 도장을 모두 남겨요. 같은 종류의 서가가 두 개가 될 수 있어요.</li>
           <li><b>계정 것 쓰기</b>: 이 브라우저의 도서관은 버려요. 먼저 내보내 두면 나중에 불러올 수 있어요.</li>
-          <li><b>이 브라우저 것 올리기</b>: 계정에 있던 도서관을 이 브라우저 것으로 바꿔요.</li>
+          <li><b>이 브라우저 것 올리기</b>: 계정에 있던 도서관을 버리고 이 브라우저 것으로 바꿔요. 되돌릴 수 없어요.</li>
         </ul>
         {problem && <p class="ferr">! {problem}</p>}
         <div class="actions">
           <button class="btn" onClick={onExportFirst}>먼저 내보내기</button>
           <button class="btn" disabled={working} onClick={() => doWork(() => sync.continueFirstSignIn('uploadThisDevice'), true)}>이 브라우저 것 올리기</button>
-          <button class="btn" disabled={working} onClick={() => doWork(() => sync.continueFirstSignIn('useAccountLibrary'), true)}>계정 것 쓰기</button>
-          <button class="btn pri" disabled={working} onClick={() => doWork(() => sync.continueFirstSignIn('mergeBoth'), true)}>둘 다 합치기</button>
+          <button class="btn pri" disabled={working} onClick={() => doWork(() => sync.continueFirstSignIn('useAccountLibrary'), true)}>계정 것 쓰기</button>
         </div>
       </Win>
     );
@@ -139,7 +137,7 @@ export function AccountWindow({ onExportFirst, onClose }: { onExportFirst: () =>
         {problem && <p class="ferr">! {problem}</p>}
         <div class="actions">
           <button class="btn" onClick={onExportFirst}>먼저 내보내기</button>
-          <button class="btn" disabled={working} onClick={() => doWork(() => sync.signOut(true), true)}>로그아웃</button>
+          <button class="btn" disabled={working} onClick={() => doWork(() => sync.signOut({ keepLibraryOnThisDevice: true }), true)}>로그아웃</button>
           <button class="btn pri" disabled={working} onClick={() => doWork(() => sync.openAccountLibraryInsteadOfThisDevice(), true)}>이 계정의 도서관 열기</button>
         </div>
       </Win>
@@ -147,19 +145,35 @@ export function AccountWindow({ onExportFirst, onClose }: { onExportFirst: () =>
 
   const account = status.account;
 
+  /** 못 올린 고침이 있으면 지우기 전에 먼저 알림 */
+  const signOut = async () => {
+    if (!(await sync.uploadEverythingBeforeSignOut())) return setStep('signOutUnsent');
+    await sync.signOut();
+    location.reload();
+  };
+
   if (step === 'signOut')
     return (
       <Win title="로그아웃" onClose={onClose}>
-        <p>로그아웃해도 서버의 도서관은 그대로예요. 이 브라우저에 남은 도서관은 어떻게 할까요?</p>
-        <ul>
-          <li><b>남기기</b>: 로그인 없이 이 브라우저에서 계속 써요. 다시 로그인하면 이어서 맞춰요.</li>
-          <li><b>이 브라우저에서 지우기</b>: 함께 쓰는 컴퓨터라면 골라 주세요. 다시 로그인하면 서버에서 받아 와요.</li>
-        </ul>
+        <p>로그아웃하면 이 브라우저에 둔 도서관 사본을 지우고 첫 화면으로 돌아가요. 도서관은 계정에 그대로 있어서, 다시 로그인하면 이어서 쓸 수 있어요.</p>
+        <p class="cap">이 브라우저에 넣은 AI 키는 남아요. 함께 쓰는 컴퓨터라면 설정의 AI 도움에서 먼저 꺼 주세요.</p>
         {problem && <p class="ferr">! {problem}</p>}
         <div class="actions">
           <button class="btn" onClick={() => setStep('main')}>그만두기</button>
-          <button class="btn" disabled={working} onClick={() => doWork(() => sync.signOut(false).then(() => location.reload()))}>이 브라우저에서 지우기</button>
-          <button class="btn pri" disabled={working} onClick={() => doWork(() => sync.signOut(true), true)}>남기기</button>
+          <button class="btn pri" disabled={working} onClick={() => doWork(signOut)}>{working ? '올리는 중…' : '로그아웃'}</button>
+        </div>
+      </Win>
+    );
+
+  if (step === 'signOutUnsent')
+    return (
+      <Win title="아직 올리지 못한 내용이 있어요" onClose={onClose} tone="err">
+        <p>서버에 닿지 않아서, 이 브라우저에서 마지막으로 고친 내용이 계정에 없을 수 있어요. 지금 로그아웃하면 <b>그 내용은 사라져요.</b></p>
+        {problem && <p class="ferr">! {problem}</p>}
+        <div class="actions">
+          <button class="btn dng" disabled={working} onClick={() => doWork(() => sync.signOut().then(() => location.reload()))}>그래도 로그아웃</button>
+          <button class="btn" onClick={onExportFirst}>먼저 내보내기</button>
+          <button class="btn pri" disabled={working} onClick={() => doWork(signOut)}>다시 올려 보기</button>
         </div>
       </Win>
     );
@@ -168,7 +182,7 @@ export function AccountWindow({ onExportFirst, onClose }: { onExportFirst: () =>
     return (
       <Win title="계정 지우기" onClose={onClose} tone="err">
         <p>
-          <b>{account.email ?? '이 계정'}</b>과 서버에 백업한 도서관을 지울까요? <b>되돌릴 수 없어요.</b>
+          <b>{account.email ?? '이 계정'}</b>과 서버의 도서관을 지울까요? <b>되돌릴 수 없어요.</b>
         </p>
         <p>이 브라우저의 도서관은 남아서 로그인 없이 계속 쓸 수 있어요. 다른 기기에 남은 사본도 그대로예요.</p>
         {problem && <p class="ferr">! {problem}</p>}
@@ -192,10 +206,10 @@ export function AccountWindow({ onExportFirst, onClose }: { onExportFirst: () =>
       </div>
       {status.kind === 'waitingToRetry' && (
         <p class="cap">
-          인터넷이 끊겼거나 서버가 쉬는 중이에요. 고친 내용은 이 브라우저에 저장되어 있고, 잠시 뒤 다시 맞출게요. ({status.reason})
+          인터넷이 끊겼거나 서버가 쉬는 중이에요. 고친 내용은 이 브라우저에 두었다가, 다시 이어지면 계정에 올릴게요. ({status.reason})
         </p>
       )}
-      <p class="cap">이 브라우저에서 고친 내용은 잠시 뒤 자동으로 서버에 올라가고, 다른 기기에서 고친 내용과 합쳐져요. 도장은 양쪽 것을 모두 남겨요.</p>
+      <p class="cap">도서관은 계정에 저장돼요. 고친 내용은 잠시 뒤 자동으로 올라가고, 같은 계정으로 로그인한 곳은 모두 같은 도서관을 보여 줘요.</p>
       {problem && <p class="ferr">! {problem}</p>}
       <div class="actions">
         <button class="btn" onClick={() => setStep('deleteAccount')}>계정 지우기</button>

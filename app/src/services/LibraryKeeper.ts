@@ -1,4 +1,5 @@
 import type { Library } from '../domain/model';
+import { LibraryIdentity } from '../domain/LibraryIdentity';
 import type { LibraryMerger } from '../domain/LibraryMerger';
 import type { LibraryStorage } from '../ports/LibraryStorage';
 import { NoOtherWindows, type OtherWindows } from '../ports/OtherWindows';
@@ -48,11 +49,14 @@ export class LibraryKeeper {
    * 백업 불러오기('import')와 서버에서 받은 것('cloud')은 이미 정해진 도서관이라 여기서 다시 합치지 않습니다.
    */
   async replace(library: Library, origin: LibraryChangeOrigin = 'thisDevice'): Promise<boolean> {
-    let saved = library;
+    // 백업을 불러와도 "이 계정의 도서관"이라는 번호는 그대로. 번호까지 바뀌면 동기화가 다른 도서관으로 보고 서버 것으로 되돌림
+    let saved = origin === 'import' && this.currentLibrary ? LibraryIdentity.keep(library, this.currentLibrary) : library;
     try {
       await this.otherWindows.oneWindowAtATime(async () => {
         if (origin === 'thisDevice' && this.anotherWindowHasSaved) {
           const inStorage = await this.storage.loadLibrary();
+          // 다른 창에서 도서관을 비웠거나 처음부터 다시 시작했으면, 이 창이 들고 있던 옛 책을 되살리지 않음 (12/24)
+          if (inStorage ? !LibraryIdentity.isSame(library, inStorage) : this.currentLibrary) throw new Error('다른 창에서 도서관이 바뀌었어요');
           if (inStorage) saved = this.merger.merge(library, inStorage).library;
         }
         await this.storage.saveLibrary(saved);

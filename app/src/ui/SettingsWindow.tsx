@@ -13,6 +13,8 @@ export interface SettingsHandlers {
   /** AI 도움이 켜지거나 꺼졌을 때 화면을 다시 그리게 함 */
   aiChanged: () => void;
   /** 도서관 소식 요일 · 연출 줄이기 저장 (12/23). 실패하면 false */
+  /** 처음부터 다시 시작 창 열기 (12/24) */
+  openStartOver: () => void;
   saveOptions: (changes: Partial<Pick<Library, 'newsWeekday' | 'calmerEffects'>>) => Promise<boolean>;
 }
 
@@ -79,6 +81,12 @@ export function SettingsWindow({ lib, h, onClose }: { lib: Library; h: SettingsH
       <p class="cap">켜면 LV이 오를 때 지도에서 방을 비추고 새 소품이 내려앉는 연출 없이, LEVEL UP 창만 바로 떠요. 기기에서 "동작 줄이기"를 켜 두었으면 이 설정과 상관없이 연출을 줄여요.</p>
 
       <AiHelpSection keptIn="이 브라우저" onChange={h.aiChanged} />
+
+      <div class="sec">처음부터 다시 시작</div>
+      <p class="cap">도서관을 비우고 이름과 서가를 고르는 첫 화면으로 돌아가요. 누르면 지워지는 것을 먼저 보여 드려요.</p>
+      <div class="actions">
+        <button class="btn" onClick={h.openStartOver}>처음부터 다시 시작…</button>
+      </div>
     </Win>
   );
 }

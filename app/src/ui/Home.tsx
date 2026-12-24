@@ -13,6 +13,8 @@ import type { AiNote, HandOffOutcome } from '../services/HandOffService';
 import { AccountButton, AccountWindow, useSyncStatus } from './AccountWindow';
 import { LibrarySidebar, type SidebarHandlers } from './LibrarySidebar';
 import { StampCard } from './StampCard';
+import { SaveOfferMemory } from '../adapters/SaveOfferMemory';
+import { StartOverWindow } from './StartOverWindow';
 import { AskLibrarianWindow, SettingsWindow, type SettingsHandlers } from './SettingsWindow';
 import { BookWindow, ConfirmRelease, type BookHandlers } from './BookWindow';
 import { BrowserTools } from './BrowserTools';
@@ -54,6 +56,7 @@ type OpenWindow =
   | { kind: 'confirmImport'; importedLibrary: Library }
   | { kind: 'account' }
   | { kind: 'settings' }
+  | { kind: 'startOver' }
   | { kind: 'askLibrarian' };
 
 type CaptureDraft = { tab: 'link' | 'memo'; text: string; err?: string };
@@ -241,6 +244,8 @@ export function Home({ library, saveLibrary }: { library: Library; saveLibrary: 
     return () => clearInterval(timer);
   }, [walker, libraryMap, growth]);
 
+  const [saveOfferPostponed, setSaveOfferPostponed] = useState(() => SaveOfferMemory.wasPostponed());
+
   // 알림은 잠시 보였다가 사라짐
   useEffect(() => {
     if (!toast) return;
@@ -248,14 +253,11 @@ export function Home({ library, saveLibrary }: { library: Library; saveLibrary: 
     return () => clearTimeout(timer);
   }, [toast]);
 
-  // 동기화가 알려 주는 일: 처음 로그인해 합쳤을 때 · 다른 기기에서 고친 것을 받았을 때
+  // 동기화가 알려 주는 일: 다른 기기에서 처음부터 다시 시작했을 때 · 다른 기기에서 고친 것을 받았을 때
   useEffect(
     () =>
       sonia.sync.onNotice((notice) => {
-        if (notice.kind === 'mergedOnFirstSignIn')
-          setLibrarianSays({
-            text: `로그인했어요! 이 브라우저의 책 ${notice.itemsOnThisDevice}권과 계정에 있던 책 ${notice.itemsInAccount}권을 합쳤어요.\n지금 도서관에는 ${notice.itemsAfterMerge}권이 있고, 도장은 양쪽 것을 모두 남겼어요.`,
-          });
+        if (notice.kind === 'libraryStartedOverElsewhere') setToast('계정의 도서관이 바뀌어서 이 창도 새 도서관을 열었어요.');
         else {
           const parts = [notice.itemsAdded && `새 책 ${notice.itemsAdded}권`, notice.itemsRemoved && `방출된 책 ${notice.itemsRemoved}권`].filter(Boolean).join(' · ');
           setToast(`다른 기기에서 고친 내용을 받아 왔어요 (${parts}).`);
@@ -725,6 +727,7 @@ export function Home({ library, saveLibrary }: { library: Library; saveLibrary: 
   // ── 설정 · 사서에게 묻기 ───────────────────────────────────
 
   const settingsHandlers: SettingsHandlers = {
+    openStartOver: () => setOpenWindow({ kind: 'startOver' }),
     saveOptions: async (changes) => {
       const ok = await saveLibrary(editor.updateLibrarySettings(library, changes));
       if (ok) setToast(changes.newsWeekday !== undefined ? '소식 요일을 바꿨어요. 다음 소식부터 새 요일로 와요.' : changes.calmerEffects ? '연출을 줄였어요.' : '연출을 다시 켰어요.');
@@ -1094,7 +1097,10 @@ export function Home({ library, saveLibrary }: { library: Library; saveLibrary: 
     });
   };
 
-  const backupReminder = backup.reminderFor(library);
+  // 첫 책을 맡겨 본 뒤, 로그인하지 않았으면 계정에 저장할지 한 번 권함 (12/24). 써 보기 전에는 로그인을 말하지 않음
+  const offersToSave = syncStatus.kind === 'signedOut' && sonia.sync.hasCheckedAccount && library.items.length > 0 && !saveOfferPostponed;
+  // 두 띠를 겹쳐 띄우지 않음
+  const backupReminder = offersToSave ? null : backup.reminderFor(library);
 
   // ── 지도 ─────────────────────────────────────────────────
 
@@ -1157,6 +1163,13 @@ export function Home({ library, saveLibrary }: { library: Library; saveLibrary: 
           <button class="btn pri" onClick={openCapture}>{SCREEN_TEXT.handOffButton}</button>
         </nav>
       </header>
+      {offersToSave && (
+        <div class="backup" role="status">
+          <span>이 도서관은 아직 이 브라우저에만 있어요. 로그인하면 계정에 저장되어 잃어버리지 않고, 다른 기기에서도 열 수 있어요.</span>
+          <button class="btn sm" onClick={() => (SaveOfferMemory.postpone(), setSaveOfferPostponed(true))}>나중에</button>
+          <button class="btn sm pri" onClick={() => setOpenWindow({ kind: 'account' })}>계정에 저장하기</button>
+        </div>
+      )}
       {backupReminder && (
         <div class="backup" role="status">
           <span>
@@ -1297,6 +1310,7 @@ export function Home({ library, saveLibrary }: { library: Library; saveLibrary: 
         />
       )}
       {openWindow?.kind === 'account' && <AccountWindow onExportFirst={exportNow} onClose={closeWindow} />}
+      {openWindow?.kind === 'startOver' && <StartOverWindow lib={library} onExportFirst={exportNow} onClose={closeWindow} />}
       {openWindow?.kind === 'settings' && <SettingsWindow lib={library} h={settingsHandlers} onClose={closeWindow} />}
       {openWindow?.kind === 'askLibrarian' && (
         <AskLibrarianWindow librarianName={library.librarianName} candidates={candidatesToAskAbout()} onAnswer={showLibrariansPick} onClose={closeWindow} />
