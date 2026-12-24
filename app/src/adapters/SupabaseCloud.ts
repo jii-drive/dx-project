@@ -1,5 +1,6 @@
 import { createClient, type SupabaseClient } from '@supabase/supabase-js';
 import type { Account, AccountGateway } from '../ports/AccountGateway';
+import { MenuBarApp } from './MenuBarApp';
 import type { CloudLibrarySnapshot, CloudLibraryStore, CloudSaveResult } from '../ports/CloudLibraryStore';
 
 /**
@@ -57,7 +58,7 @@ export class SupabaseAccountGateway implements AccountGateway {
   readonly isAvailable = true;
 
   constructor(
-    private readonly client: SupabaseClient,
+    protected readonly client: SupabaseClient,
     /** 로그인 뒤 돌아올 주소 (보통 앱 주소) */
     private readonly returnUrl: string,
   ) {}
@@ -86,6 +87,26 @@ export class SupabaseAccountGateway implements AccountGateway {
       }
     });
     return () => data.subscription.unsubscribe();
+  }
+}
+
+/**
+ * 메뉴바 앱 안에서의 로그인 (12/24). 로그인 화면은 맥의 기본 브라우저에서 열고, 받은 일회용 code만 앱으로 가져옵니다.
+ * code는 이 화면이 처음에 만들어 둔 비밀값(PKCE)이 있어야 쓸 수 있어, 다른 앱이 주소를 가로채도 로그인할 수 없습니다.
+ */
+export class MenuBarAccountGateway extends SupabaseAccountGateway {
+  constructor(client: SupabaseClient, private readonly menuBarApp: MenuBarApp) {
+    super(client, MenuBarApp.signedInUrl);
+  }
+
+  override async signInWithGoogle(): Promise<void> {
+    const { data, error } = await this.client.auth.signInWithOAuth({ provider: 'google', options: { redirectTo: MenuBarApp.signedInUrl, skipBrowserRedirect: true } });
+    if (error || !data.url) throw new Error(`Google 로그인을 시작하지 못했어요 (${error?.message ?? '주소 없음'})`);
+    const cameBackTo = new URL(await this.menuBarApp.signInWithBrowser(data.url));
+    const code = cameBackTo.searchParams.get('code');
+    if (!code) throw new Error(`Google 로그인을 마치지 못했어요 (${cameBackTo.searchParams.get('error_description') ?? '받은 값 없음'})`);
+    const exchanged = await this.client.auth.exchangeCodeForSession(code);
+    if (exchanged.error) throw new Error(`Google 로그인을 마치지 못했어요 (${exchanged.error.message})`);
   }
 }
 

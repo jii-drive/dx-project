@@ -24,6 +24,7 @@ MVP는 **로컬 우선 웹앱**으로 갑니다.
    - 저장소(Storage): IndexedDB → 내 폴더(마크다운 파일, File System Access) → 데스크탑 앱의 폴더 · SQLite → 서버 DB
    - AI 제공자(AI Provider): 예시 답(키 없음 · 실패 시) → 클라우드 API(사용자 키로 브라우저에서 직접) → 브라우저 안 모델 · 로컬 모델(Ollama 등) → 서버가 대신 부르기(SaaS)
    - 수집 경로(Capture): 확장 프로그램 → 데스크탑 앱 연결(native messaging, localhost)
+   - 메뉴바 앱(12/24, 시험 `menubar-trial/`): 배포된 `/mini`를 그대로 띄우고, 웹과는 `MenuBarApp` 하나로만 주고받습니다. 로그인은 맥의 기본 브라우저에서 합니다
    - 함께 열린 창(OtherWindows, 12/24): 브라우저 창끼리 알림 → 데스크탑 앱. 도서관을 저장하는 길은 `LibraryKeeper.replace` 하나이고, 다른 창이 저장했으면 거기서 합칩니다
    - 동기화(Sync): 선택 로그인 시 Supabase (`CloudLibraryStore` · `AccountGateway`). 합치기 규칙은 순수 코드(`LibraryMerger`). 할 일 체크 · 서가에 꽂힘은 어느 한쪽에서라도 했으면 남김(해낸 일은 줄지 않음, 12/23). 처음 로그인할 때 이 브라우저와 계정 양쪽에 책이 있으면 합치기 전에 먼저 묻습니다(12/23)
 2. **도메인 로직은 플랫폼을 모릅니다.** 분류 규칙, 서가의 성격 · 활성 계산, 오늘 추천 고르기와 개수 제한, 도장 계산 같은 규칙은 브라우저 API(`window`, `chrome.*`, IndexedDB)를 직접 부르지 않는 순수 코드로 둡니다.

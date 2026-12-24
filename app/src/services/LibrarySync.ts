@@ -82,6 +82,8 @@ export class LibrarySync {
   private statusNow: SyncStatus;
   private readonly statusListeners = new Set<(status: SyncStatus) => void>();
   private readonly noticeListeners = new Set<(notice: SyncNotice) => void>();
+  /** 로그인했는지 한 번이라도 확인했는가. 그 전의 signedOut은 "아직 모름"이라, 로그인을 요구하는 화면(메뉴바 앱)이 잘못 띄우지 않게 */
+  private accountCheckedYet = false;
   private cancelScheduledSync: (() => void) | null = null;
   private syncInProgress: Promise<void> | null = null;
   private followUpSync: Promise<void> | null = null;
@@ -96,6 +98,10 @@ export class LibrarySync {
 
   get status(): SyncStatus {
     return this.statusNow;
+  }
+
+  get hasCheckedAccount(): boolean {
+    return this.accountCheckedYet;
   }
 
   get canSignIn(): boolean {
@@ -208,6 +214,7 @@ export class LibrarySync {
   private async runOneSync(): Promise<void> {
     const cloud = this.parts.cloud!;
     const account = await this.parts.account.currentAccount();
+    this.accountCheckedYet = true;
     if (!account) return this.setStatus({ kind: 'signedOut' });
 
     const ledger = await this.loadOrCreateLedger();

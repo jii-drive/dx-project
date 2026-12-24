@@ -1,7 +1,8 @@
 import { IndexedDbLibraryStorage } from '../adapters/IndexedDbLibraryStorage';
 import { BrowserAiKeyStore } from '../adapters/BrowserAiKeyStore';
 import { OpenAiHelper } from '../adapters/OpenAiHelper';
-import { createSupabaseConnection, SupabaseAccountGateway, SupabaseCloudLibraryStore, UnavailableAccountGateway } from '../adapters/SupabaseCloud';
+import { MenuBarApp } from '../adapters/MenuBarApp';
+import { createSupabaseConnection, MenuBarAccountGateway, SupabaseAccountGateway, SupabaseCloudLibraryStore, UnavailableAccountGateway } from '../adapters/SupabaseCloud';
 import { RandomIdGenerator, SystemClock } from '../adapters/SystemClock';
 import { SHELF_KINDS, SONIA_SETTINGS, type SoniaSettings } from '../config';
 import { BackupService } from '../domain/BackupService';
@@ -117,6 +118,7 @@ export class SoniaServices {
   static forBrowser(): SoniaServices {
     const aiKeys = new BrowserAiKeyStore();
     const supabase = createSupabaseConnection(import.meta.env.VITE_SUPABASE_URL, import.meta.env.VITE_SUPABASE_ANON_KEY);
+    const menuBarApp = MenuBarApp.find();
     return new SoniaServices({
       clock: new SystemClock(),
       ids: new RandomIdGenerator(),
@@ -128,7 +130,10 @@ export class SoniaServices {
       pageReader: new RelayPageReader(),
       aiKeys,
       cloud: supabase ? new SupabaseCloudLibraryStore(supabase) : null,
-      account: supabase ? new SupabaseAccountGateway(supabase, location.origin + location.pathname) : new UnavailableAccountGateway(),
+      account:
+        !supabase ? new UnavailableAccountGateway()
+        : menuBarApp ? new MenuBarAccountGateway(supabase, menuBarApp)
+        : new SupabaseAccountGateway(supabase, location.origin + location.pathname),
       timers: {
         schedule: (callback, delayMs) => {
           const handle = setTimeout(callback, delayMs);

@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'preact/hooks';
+import { MenuBarApp, type GivenAnswer } from '../adapters/MenuBarApp';
 import { DroppedTextReader } from '../adapters/DroppedTextReader';
 import { SCREEN_TEXT } from '../config';
 import { DailyRecommender } from '../domain/DailyRecommender';
@@ -7,7 +8,7 @@ import { LibraryLookup } from '../domain/LibraryLookup';
 import type { Item, Library } from '../domain/model';
 import type { SyncStatus } from '../services/LibrarySync';
 import type { AiNote, HandOffOutcome } from '../services/HandOffService';
-import { useSyncStatus } from './AccountWindow';
+import { SignInWithConsent, useSyncStatus } from './AccountWindow';
 import { BrowserTools } from './BrowserTools';
 import type { Say } from './Dialog';
 import { KoreanText } from './KoreanText';
@@ -19,15 +20,31 @@ const { withParticle, quotedWithObjectParticle: quoted, shelfTagOf, branchNameOf
 
 /** 사서의 한마디가 저절로 인사말로 돌아가기까지 (고를 것이 있으면 돌아가지 않음) */
 const SAYING_STAYS_MS = 8000;
+/** 메뉴바에서 받은 링크를 꽂기 전에 서버의 새 내용을 기다리는 시간. 넘으면 이 맥의 것으로 진행하고 나중에 합침 */
+const WAIT_FOR_LATEST_MS = 3000;
+
+const wait = (milliseconds: number) => new Promise<void>((done) => setTimeout(done, milliseconds));
+
+/** 이 화면을 감싼 메뉴바 앱. 브라우저에서 열었으면 null */
+const menuBarApp = MenuBarApp.find();
 
 /**
  * 작은 창 /mini (12/24): 사서에게 맡기는 칸 하나와 오늘의 추천 한 줄.
- * 다음에 PC 메뉴바 앱이 이 화면을 그대로 감쌉니다. 그래서 "맡기는 곳"만 하고,
+ * PC 메뉴바 앱(menubar-trial/)이 이 화면을 그대로 감쌉니다. 그래서 "맡기는 곳"만 하고,
  * 읽고 정하는 일(습득 · 방출 · 꽂을 곳)과 LEVEL UP은 큰 창(도서관)에 둡니다 (12/24 기획자 결정).
  * 같은 저장소를 쓰므로 여기서 한 일은 열려 있는 큰 창에도 바로 보입니다 (LibraryKeeper).
  */
 export function Mini() {
   const { opening, saveLibrary, lastSaveFailed } = useLibrary();
+  const { sync } = useSonia();
+  const syncStatus = useSyncStatus();
+  // 메뉴바 앱은 웹과 저장 공간이 달라, 로그인해야 맡긴 책이 도서관에 보임 → 로그인부터 (12/24)
+  if (menuBarApp && opening.stage !== 'opening' && opening.stage !== 'failed' && sync.canSignIn) {
+    if (!sync.hasCheckedAccount) return <div class="mini"><p class="cap">도서관을 여는 중이에요…</p></div>;
+    if (syncStatus.kind === 'signedOut' || syncStatus.kind === 'differentAccountLinked') return <MenuBarSignIn otherAccount={syncStatus.kind === 'differentAccountLinked' ? syncStatus.account.email ?? '이 계정' : null} />;
+    if (opening.stage === 'firstVisit' && syncStatus.kind !== 'upToDate')
+      return <div class="mini"><p class="cap">{syncStatus.kind === 'waitingToRetry' ? '서버에 닿지 않아요. 잠시 뒤 다시 해 볼게요.' : '도서관을 가져오는 중이에요…'}</p></div>;
+  }
   if (opening.stage === 'opening') return <div class="mini"><p class="cap">도서관을 여는 중이에요…</p></div>;
   if (opening.stage === 'failed')
     return (
@@ -52,8 +69,47 @@ export function Mini() {
   return <MiniDesk library={opening.library} saveLibrary={saveLibrary} lastSaveFailed={lastSaveFailed} />;
 }
 
+/** 메뉴바 앱의 첫 화면: 웹과 같은 동의를 받고 로그인. 다른 계정으로 로그인했으면 그 계정의 도서관을 열지 물음 */
+function MenuBarSignIn({ otherAccount }: { otherAccount: string | null }) {
+  const { sync } = useSonia();
+  const [working, setWorking] = useState(false);
+  const [problem, setProblem] = useState('');
+  const run = async (work: () => Promise<void>) => {
+    setWorking(true);
+    setProblem('');
+    try {
+      await work();
+    } catch (error) {
+      setProblem(error instanceof Error ? error.message : String(error));
+    } finally {
+      setWorking(false);
+    }
+  };
+  return (
+    <div class="mini">
+      <main class="minicard">
+        <div class="minisay">
+          <SoniaPortrait />
+          <div class="bubble">
+            <p>{otherAccount ? `지금 로그인한 계정은 ${otherAccount}이에요. 이 맥에는 다른 계정의 도서관이 있어요.` : '로그인하면 여기서 맡긴 책이 도서관에도 꽂혀요.'}</p>
+          </div>
+        </div>
+        {problem && <div class="err">{problem}</div>}
+        {otherAccount ? (
+          <div class="actions">
+            <button class="btn" disabled={working} onClick={() => run(() => sync.signOut(true))}>로그아웃</button>
+            <button class="btn pri" disabled={working} onClick={() => run(() => sync.openAccountLibraryInsteadOfThisDevice())}>이 계정의 도서관 열기</button>
+          </div>
+        ) : (
+          <SignInWithConsent buttonLabel={working ? '브라우저에서 로그인해 주세요…' : 'Google로 로그인'} disabled={working} onSignIn={() => run(() => sync.signInWithGoogle())} />
+        )}
+      </main>
+    </div>
+  );
+}
+
 function MiniDesk({ library, saveLibrary, lastSaveFailed }: { library: Library; saveLibrary: SaveLibrary; lastSaveFailed: boolean }) {
-  const { handOff, recommender, growth, editor, shelfRooms, ai } = useSonia();
+  const { handOff, recommender, growth, editor, shelfRooms, ai, sync } = useSonia();
   const syncStatus = useSyncStatus();
   // 사서가 읽는 동안 도서관이 바뀔 수 있어, 일을 시작할 때마다 최신 도서관을 봄
   const latest = useRef(library);
@@ -63,7 +119,13 @@ function MiniDesk({ library, saveLibrary, lastSaveFailed }: { library: Library; 
   const workingNow = useRef(false);
   const [dragging, setDragging] = useState(false);
   /** null이면 인사말 */
-  const [says, setSays] = useState<Say | null>(null);
+  const [says, showSaying] = useState<Say | null>(null);
+  /** 방금 한 말. 메뉴바 앱이 아이콘 아래 말풍선으로도 보여 주려고 기억함 */
+  const lastSaying = useRef<Say | null>(null);
+  const setSays = (say: Say | null) => {
+    lastSaying.current = say;
+    showSaying(say);
+  };
   /** 오늘의 추천 가운데 지금 보여 주는 차례. 넘겨 보기만 하는 것이라 저장하지 않음 ("다른 거"와 다름) */
   const [pickTurn, setPickTurn] = useState(0);
 
@@ -97,10 +159,10 @@ function MiniDesk({ library, saveLibrary, lastSaveFailed }: { library: Library; 
   /** 맡긴 글만 칸에서 비움. 끌어 놓은 링크를 읽는 동안 칸에 적던 다른 글은 남김 */
   const clearDraftOf = (givenText: string) => setDraft((now) => (now === givenText ? '' : now));
 
-  const giveToLibrarian = (text: string) => {
+  const giveToLibrarian = async (text: string) => {
     const kind = handOff.understandAnything(text);
     if (kind === 'empty') return;
-    void letLibrarianWork('읽어 보는 중이에요…', async () => {
+    await letLibrarianWork('읽어 보는 중이에요…', async () => {
       if (kind === 'manyLinks') {
         const result = await handOff.handOffPastedLinks(latest.current, text);
         if (!(await saveLibrary(result.library))) return setSays(null);
@@ -154,6 +216,33 @@ function MiniDesk({ library, saveLibrary, lastSaveFailed }: { library: Library; 
       });
     });
 
+  /** 메뉴바 아이콘에 놓은 링크. 창이 닫혀 있어도 받고, 사서의 답을 앱에 돌려줌 */
+  const giveFromMenuBar = async (text: string): Promise<GivenAnswer> => {
+    while (workingNow.current) await wait(200); // 앞의 것을 읽는 중이면 차례를 기다림
+    // 창이 닫혀 있는 동안은 서버를 보지 않으므로, 웹에서 이미 맡긴 링크인지 알려면 먼저 맞춰야 함
+    await Promise.race([sync.syncNow(), wait(WAIT_FOR_LATEST_MS)]);
+    await wait(50); // 받아 온 도서관이 화면에 반영될 틈
+    await giveToLibrarian(text);
+    const answer = lastSaying.current;
+    if (!answer) {
+      // 저장 실패: 링크를 잃지 않게 칸에 적어 두고 창을 열어 보여 줌
+      setDraft((now) => (now ? `${now}\n${text}` : text));
+      return { text: '저장하지 못했어요. 다시 맡겨 주세요.', needsAttention: true };
+    }
+    return { text: answer.text, needsAttention: !!answer.choices?.length };
+  };
+  const giveFromMenuBarRef = useRef(giveFromMenuBar);
+  giveFromMenuBarRef.current = giveFromMenuBar;
+  useEffect(() => menuBarApp?.receiveLinks((text) => giveFromMenuBarRef.current(text)), []);
+
+  /** 메뉴바 앱에서 로그아웃: 이 맥의 사본을 지움. 아직 서버에 못 올린 것이 있으면 잃게 되므로 막음 */
+  const signOutOfMenuBar = async () => {
+    await sync.syncNow();
+    if (sync.status.kind !== 'upToDate') return setSays({ text: '아직 서버에 올리지 못한 책이 있어요. 인터넷이 이어지면 다시 눌러 주세요.' });
+    await sync.signOut(false);
+    location.reload();
+  };
+
   // ── 추천받은 할 일 해내기 ───────────────────────────
 
   /** 꽂을 서가가 창고에 있으면 먼저 다시 배치할지 물음 (큰 창과 같은 규칙) */
@@ -201,7 +290,7 @@ function MiniDesk({ library, saveLibrary, lastSaveFailed }: { library: Library; 
       if (!text) return;
       // 앞의 것을 읽는 중이면 잃지 않도록 칸에 적어 둠
       if (workingNow.current) setDraft((now) => (now ? `${now}\n${text}` : text));
-      else giveRef.current(text);
+      else void giveRef.current(text);
     };
     addEventListener('dragover', over);
     addEventListener('dragleave', leave);
@@ -242,7 +331,7 @@ function MiniDesk({ library, saveLibrary, lastSaveFailed }: { library: Library; 
             placeholder="링크나 메모를 적어 주세요"
             onInput={(event) => setDraft(event.currentTarget.value)}
             onKeyDown={(event) => {
-              if (event.key === 'Enter' && (event.metaKey || event.ctrlKey)) giveToLibrarian(draft);
+              if (event.key === 'Enter' && (event.metaKey || event.ctrlKey)) void giveToLibrarian(draft);
             }}
           />
           <div class="minigive">
@@ -271,6 +360,7 @@ function MiniDesk({ library, saveLibrary, lastSaveFailed }: { library: Library; 
 
       <footer class="minifoot">
         <span>{syncLine(syncStatus.kind)}</span>
+        {menuBarApp && sync.canSignIn && <button class="btn sm" onClick={signOutOfMenuBar}>로그아웃</button>}
         <button class="btn sm" onClick={() => BrowserTools.openLibraryWindow()}>도서관 열기</button>
       </footer>
       {dragging && <div class="minidrop"><b>▼</b>여기에 놓아 주세요</div>}
