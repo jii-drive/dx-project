@@ -65,6 +65,17 @@ export class HandOffService {
     return this.classifier.isLinkLike(lines[0]) ? { kind: 'oneLink', link: lines[0] } : { kind: 'notALink' };
   }
 
+  /**
+   * 작은 창의 칸 하나에 넣은 글을 판단 (12/24): 링크 칸과 메모 칸을 나누지 않으므로 사서가 가려냄.
+   * 모든 줄이 링크일 때만 링크로 봅니다. 링크와 글이 섞였으면 글을 잃지 않도록 메모로 둡니다.
+   */
+  understandAnything(text: string): 'empty' | 'oneLink' | 'manyLinks' | 'memo' {
+    const lines = text.split('\n').map((line) => line.trim()).filter(Boolean);
+    if (!lines.length) return 'empty';
+    if (!lines.every((line) => this.classifier.isLinkLike(line))) return 'memo';
+    return lines.length === 1 ? 'oneLink' : 'manyLinks';
+  }
+
   async handOffLink(library: Library, link: string): Promise<HandOffOutcome> {
     const existingItem = LibraryLookup.findItemWithSameLink(library, link);
     if (existingItem) return { kind: 'alreadyHandedOff', existingItem };

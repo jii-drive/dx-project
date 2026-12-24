@@ -31,6 +31,8 @@ function pageRelayForDevServer(): Plugin {
 
 export default defineConfig({
   plugins: [preact(), pageRelayForDevServer()],
+  // 화면이 둘: 큰 창(/) · 작은 창(/mini, 12/24). Cloudflare와 개발 서버 모두 mini.html을 /mini로 내줌
+  build: { rolldownOptions: { input: { main: 'index.html', mini: 'mini.html' } } },
   // 내 컴퓨터에서도 배포와 같은 주소(/api/ai/chat)로 AI를 부르게: OpenAI로 넘겨 줌 (키는 저장하지 않음)
   server: {
     proxy: {

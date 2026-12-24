@@ -122,7 +122,7 @@ export function SettingsWindow({ lib, h, onClose }: { lib: Library; h: SettingsH
       <p class="cap">
         켜면 맡긴 링크의 페이지를 소냐 중계가 열어 제목 · 설명 · 본문 앞부분을 읽어요(저장하지 않음).
         OpenAI로 보내는 것: 그 페이지 내용과 링크 주소 · 서가 이름, 위키에 기록할 자료의 제목과 할 일, 사서에게 묻기의 질문과 후보 제목.
-        메모 원문 · 위키 전체 · 이메일은 보내지 않아요. 요금은 키 주인의 OpenAI 계정에 붙어요.
+        메모는 갈래나 꽂을 곳을 "사서가 정하기"로 두었을 때만 본문(앞 2,000자)을 보내요. 위키 전체 · 이메일은 보내지 않아요. 요금은 키 주인의 OpenAI 계정에 붙어요.
       </p>
       {aiIsOn ? (
         <div class="actions">

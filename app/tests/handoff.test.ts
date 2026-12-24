@@ -83,3 +83,14 @@ describe('HandOffService: 소냐에게 맡기기', () => {
     expect(DroppedTextReader.readText({ getData: (type: string) => (type === 'text/plain' ? ' b.com ' : '') })).toBe('b.com');
   });
 });
+
+describe('작은 창의 칸 하나에 넣은 글', () => {
+  const { handOff } = new TestLibrary().services;
+  it.each([
+    ['  ', 'empty'],
+    ['https://example.com/a', 'oneLink'],
+    ['https://example.com/a\n\nexample.com/b', 'manyLinks'],
+    ['이력서 고치기', 'memo'],
+    ['면접 때 참고\nhttps://example.com/a', 'memo'],
+  ])('%j → %s', (text, kind) => expect(handOff.understandAnything(text)).toBe(kind));
+});

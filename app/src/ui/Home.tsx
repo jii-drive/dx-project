@@ -35,6 +35,7 @@ import { SHELF_THEMES } from './ShelfThemes';
 import { RecCard, type RecHandlers } from './RecCard';
 import { ShelfWindow, StorageWindow, type ShelfHandlers, type ShelfTab } from './ShelfWindow';
 import { useSonia } from './SoniaContext';
+import type { SaveLibrary } from './useLibrary';
 
 /** 지도 픽셀을 몇 배로 키워 그릴지 (픽셀 그림이 흐려지지 않게 정수배) */
 
@@ -76,7 +77,7 @@ function newsHeadline(report: LibraryNewsReport): string {
 /** 기기에서 "움직임 줄이기"를 켰는지 */
 const prefersReducedMotion = () => typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
 
-export function Home({ library, saveLibrary }: { library: Library; saveLibrary: (library: Library) => Promise<boolean> }) {
+export function Home({ library, saveLibrary }: { library: Library; saveLibrary: SaveLibrary }) {
   const sonia = useSonia();
   const { growth, recommender, editor, handOff, backup, exporter, shelfRooms, settings } = sonia;
   // 지도 세로는 화면의 지도 칸 비율을 따릅니다 (지도 칸은 옆 도서관 현황 높이에 맞춰짐, 12/23 기획자 요청)
@@ -134,6 +135,17 @@ export function Home({ library, saveLibrary }: { library: Library; saveLibrary: 
   const [isDraggingOverMap, setIsDraggingOverMap] = useState(false);
   const [toast, setToast] = useState('');
   const [openWindow, setOpenWindow] = useState<OpenWindow | null>(null);
+
+  // 작은 창에서 추천 제목을 누르면 그 책을 펼침 (12/24, BrowserTools.openLibraryWindow)
+  useEffect(() => {
+    const openAskedBook = () => {
+      const itemId = BrowserTools.takeBookToOpen();
+      if (itemId) setOpenWindow({ kind: 'book', itemId });
+    };
+    openAskedBook();
+    addEventListener('hashchange', openAskedBook);
+    return () => removeEventListener('hashchange', openAskedBook);
+  }, []);
   // 나중에 끝나는 일(연출)이 "그때 열려 있던 창"을 알려고
   const openWindowNow = useRef(openWindow);
   openWindowNow.current = openWindow;
@@ -1015,7 +1027,7 @@ export function Home({ library, saveLibrary }: { library: Library; saveLibrary: 
   };
 
   const replaceWithImported = async (importedLibrary: Library) => {
-    if (!(await saveLibrary(withFreshRecommendations(importedLibrary)))) return;
+    if (!(await saveLibrary(withFreshRecommendations(importedLibrary), 'import'))) return;
     setOpenWindow(null);
     setLibrarianSays({
       text: `「${importedLibrary.libName}」 백업을 불러왔어요. 서가 ${importedLibrary.shelves.length}개 · 자료 ${importedLibrary.items.length}권 · 도장 ${importedLibrary.stamps.length}개예요.`,
@@ -1080,6 +1092,7 @@ export function Home({ library, saveLibrary }: { library: Library; saveLibrary: 
             {SCREEN_TEXT.newBooks} ({itemsInNewBooks})
           </button>
           <button class="btn" onClick={() => setOpenWindow({ kind: 'folder' })}>{KoreanText.folderNameOf(library)}</button>
+          <button class="btn" onClick={() => BrowserTools.openMiniWindow()} title="맡기기와 오늘의 추천만 있는 작은 창을 따로 띄워요">작은 창</button>
           <AccountButton onOpen={() => setOpenWindow({ kind: 'account' })} />
           <button class="btn pri" onClick={openCapture}>{SCREEN_TEXT.handOffButton}</button>
         </nav>

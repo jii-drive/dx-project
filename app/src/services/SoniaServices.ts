@@ -22,7 +22,9 @@ import type { AiHelper } from '../ports/AiHelper';
 import { MemoryAiKeyStore, type AiKeyStore } from '../ports/AiKeyStore';
 import type { CloudLibraryStore } from '../ports/CloudLibraryStore';
 import type { LibraryStorage } from '../ports/LibraryStorage';
+import type { OtherWindows } from '../ports/OtherWindows';
 import type { PageReader } from '../ports/PageReader';
+import { BrowserOtherWindows } from '../adapters/BrowserOtherWindows';
 import { RelayPageReader } from '../adapters/RelayPageReader';
 import { BranchHabits } from '../domain/BranchHabits';
 import { HandOffService } from './HandOffService';
@@ -34,6 +36,8 @@ export interface SoniaParts {
   clock: Clock;
   ids: IdGenerator;
   storage: LibraryStorage;
+  /** 같은 저장소를 쓰는 다른 창 (작은 창 /mini). 없으면 창 하나로 봄 */
+  otherWindows?: OtherWindows;
   aiHelper: AiHelper;
   /** OpenAI 키를 두는 곳 (이 브라우저에만). 시험에서는 생략 → 메모리 */
   aiKeys?: AiKeyStore;
@@ -93,7 +97,7 @@ export class SoniaServices {
     this.ai = parts.aiHelper;
     this.aiKeys = parts.aiKeys ?? new MemoryAiKeyStore();
     this.handOff = new HandOffService(this.classifier, this.editor, this.recommender, parts.aiHelper, parts.pageReader, new BranchHabits(this.settings.branchChoicesBeforeNotAsking), parts.clock);
-    this.keeper = new LibraryKeeper(parts.storage);
+    this.keeper = new LibraryKeeper(parts.storage, this.merger, parts.otherWindows);
     this.sync = new LibrarySync({
       keeper: this.keeper,
       storage: parts.storage,
@@ -117,6 +121,7 @@ export class SoniaServices {
       clock: new SystemClock(),
       ids: new RandomIdGenerator(),
       storage: new IndexedDbLibraryStorage(),
+      otherWindows: BrowserOtherWindows.create(),
       // 키는 이 브라우저에만 (도서관 · 내보내기 · 서버에 넣지 않음). 키가 없으면 OpenAiHelper.isEnabled가 false라 규칙으로 동작
       aiHelper: new OpenAiHelper(aiKeys, SONIA_SETTINGS),
       // 링크 페이지 읽기: 소냐 사이트의 중계(/api/page/read)가 대신 읽음. AI 도움이 켜져 있을 때만 씀 (HandOffService)

@@ -137,7 +137,7 @@ export function BookWindow({ lib, id, h, onClose }: { lib: Library; id: string; 
               ))}
             </div>
           )}
-          {!it.shelfId && <p class="cap">꽂을 서가가 정해지지 않아 해내도 도장은 찍히지 않아요.</p>}
+          {!it.shelfId && <p class="cap">꽂을 서가를 정하면 그동안 해낸 만큼 도장을 찍어 드려요.</p>}
         </>
       )}
 

@@ -4,6 +4,7 @@ import type { Clock, Day, IdGenerator, Item, Library } from '../src/domain/model
 import type { Account, AccountGateway } from '../src/ports/AccountGateway';
 import type { AiHelper } from '../src/ports/AiHelper';
 import type { CloudLibrarySnapshot, CloudLibraryStore, CloudSaveResult } from '../src/ports/CloudLibraryStore';
+import type { OtherWindows } from '../src/ports/OtherWindows';
 import type { LibraryStorage, SyncLedger } from '../src/ports/LibraryStorage';
 import type { PageVisibility, Timers } from '../src/services/LibrarySync';
 import { SoniaServices } from '../src/services/SoniaServices';
@@ -136,21 +137,38 @@ export class ManualTimers implements Timers {
   }
 }
 
+/** 같은 브라우저에 함께 열린 창들. windowNamed()마다 창 하나 (자기 알림은 자기가 듣지 않음) */
+export class FakeWindows {
+  private readonly listeners = new Map<string, () => void>();
+  windowNamed(name: string): OtherWindows {
+    return {
+      tellStorageChanged: () => this.listeners.forEach((listener, other) => other !== name && listener()),
+      onStorageChanged: (listener) => {
+        this.listeners.set(name, listener);
+        return () => this.listeners.delete(name);
+      },
+      oneWindowAtATime: (job) => job(),
+    };
+  }
+}
+
 /** 한 기기(브라우저) 하나. 같은 서버 · 계정을 나눠 쓰는 기기를 여럿 만들 수 있음 */
 export class TestDevice {
   readonly clock: TestClock;
-  readonly storage = new MemoryStorage();
+  readonly storage: MemoryStorage;
   readonly timers = new ManualTimers();
   readonly services: SoniaServices;
 
   constructor(
-    options: { day?: Day; idPrefix?: string; aiHelper?: AiHelper; pageReader?: PageReader; cloud?: FakeCloud | null; account?: AccountGateway; pageVisibility?: PageVisibility } = {},
+    options: { day?: Day; idPrefix?: string; aiHelper?: AiHelper; pageReader?: PageReader; cloud?: FakeCloud | null; account?: AccountGateway; pageVisibility?: PageVisibility; storage?: MemoryStorage; otherWindows?: OtherWindows } = {},
   ) {
     this.clock = new TestClock(options.day);
+    this.storage = options.storage ?? new MemoryStorage();
     this.services = new SoniaServices({
       clock: this.clock,
       ids: new SequentialIds(options.idPrefix),
       storage: this.storage,
+      otherWindows: options.otherWindows,
       aiHelper: options.aiHelper ?? new NoAiHelper(),
       pageReader: options.pageReader,
       cloud: options.cloud ?? null,
