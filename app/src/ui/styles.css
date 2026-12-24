@@ -154,6 +154,8 @@ body { margin: 0; background: var(--bg); color: var(--lite); font: var(--t-body)
   border: 2px solid #120c08; background: var(--paper); color: var(--ink); font: var(--t-cap)/1.2 var(--ui); padding: 3px 7px; box-shadow: 2px 2px 0 rgba(18, 12, 8, .55); }
 /* 방이 좁으면(12/24, 방 8칸까지) LV을 둘째 줄로 내리고, 그래도 긴 이름은 말줄임 */
 .maplabel { overflow: hidden; width: max-content; flex-wrap: wrap; justify-content: center; row-gap: 1px; }
+.maplabel.at-start { transform: translate(0, -50%); }
+.maplabel.at-end { transform: translate(-100%, -50%); }
 .maplabel span { max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
 .maplabel small { font: 10px/1 Silkscreen, Galmuri11, monospace; letter-spacing: .02em; opacity: .75; }
 .maplabel.ml-shelfDark { background: rgba(18, 12, 8, .85); color: var(--dim); border-color: #3d332a; }

@@ -1,5 +1,6 @@
 import { ThemeDesign, type PropCatalog } from '../domain/ThemeDesign';
 import type { CustomTheme, Shelf, ThemePalette } from '../domain/model';
+import { SCENERY_PROPS } from './Scenery';
 import { SHELF_THEMES, type Prop, type ShelfTheme } from './ShelfThemes';
 
 /** 색 조합 이름 (설정 화면에 보이는 차례) */
@@ -17,6 +18,7 @@ export class ThemeOfShelf {
   private static collect(where: 'wallProps' | 'floorProps'): Map<string, Prop> {
     const byName = new Map<string, Prop>();
     for (const theme of Object.values(SHELF_THEMES)) for (const prop of theme[where]) if (!byName.has(prop.name)) byName.set(prop.name, prop);
+    if (where === 'floorProps') for (const prop of SCENERY_PROPS) if (!byName.has(prop.name)) byName.set(prop.name, prop);
     return byName;
   }
 
@@ -36,7 +38,7 @@ export class ThemeOfShelf {
     const find = (names: string[] | undefined, from: Map<string, Prop>) => (names ?? []).map((name) => from.get(name)).filter((p): p is Prop => !!p);
     const wallProps = find(made.wallProps, ThemeOfShelf.wallProps);
     const floorProps = find(made.floorProps, ThemeOfShelf.floorProps);
-    if (!wallProps.length || !floorProps.length) return undefined;
+    if ((!wallProps.length && !made.scene) || !floorProps.length) return undefined;
     return { ...made, wallProps, floorProps };
   }
 
@@ -45,6 +47,6 @@ export class ThemeOfShelf {
     if (palette === 'basic') return theme;
     const recolor = (color: string, strength = 1) =>
       palette === 'bright' ? ThemeDesign.mix(color, '#fff6e4', 0.4 * strength) : ThemeDesign.mix(color, '#1c2348', 0.58 * strength);
-    return { ...theme, wall: recolor(theme.wall), wallTrim: recolor(theme.wallTrim, 0.5), floorA: recolor(theme.floorA), floorB: recolor(theme.floorB) };
+    return { ...theme, wall: recolor(theme.wall), wallTrim: recolor(theme.wallTrim, 0.5), floorA: recolor(theme.floorA), floorB: recolor(theme.floorB), ...(theme.scene && { scene: { ...theme.scene, landColor: recolor(theme.scene.landColor) } }) };
   }
 }

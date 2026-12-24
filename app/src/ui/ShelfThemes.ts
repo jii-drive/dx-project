@@ -1,4 +1,6 @@
+import type { FloorPattern, ThemeScene } from '../domain/model';
 import type { Rect } from './MapLayout';
+import { SceneryPainter } from './Scenery';
 import { TOPIC_THEMES } from './TopicThemes';
 
 /**
@@ -37,7 +39,9 @@ export interface ShelfTheme {
   floorA: string;
   floorB: string;
   /** 바닥 무늬: 마루(planks) · 타일(tiles) · 카펫(carpet) */
-  floorPattern: 'planks' | 'tiles' | 'carpet';
+  floorPattern: FloorPattern;
+  /** 있으면 벽 자리에 풍경과 날씨를 그림 (AI와 만든 테마) */
+  scene?: ThemeScene;
   wallProps: Prop[];
   floorProps: Prop[];
 }
@@ -555,7 +559,8 @@ export class ThemedRoomPainter {
     const added: AddedProp[] = [];
     for (let i = ThemedRoomPainter.floorPropCount(fromLevel); i < ThemedRoomPainter.floorPropCount(toLevel); i++)
       added.push({ where: 'floor', index: i, prop: theme.floorProps[i % theme.floorProps.length] });
-    for (let i = ThemedRoomPainter.wallPropCount(fromLevel); i < ThemedRoomPainter.wallPropCount(toLevel); i++)
+    if (theme.wallProps.length)
+      for (let i = ThemedRoomPainter.wallPropCount(fromLevel); i < ThemedRoomPainter.wallPropCount(toLevel); i++)
       added.push({ where: 'wall', index: i, prop: theme.wallProps[i % theme.wallProps.length] });
     return added;
   }
@@ -577,7 +582,7 @@ export class ThemedRoomPainter {
   /** 벽(24) · 바닥 무늬 */
   paintShell(r: Rect, theme: ShelfTheme) {
     const F = this.F;
-    const wallH = 24 * ThemedRoomPainter.scaleFor(r);
+    const wallH = ThemedRoomPainter.wallHeight(theme) * ThemedRoomPainter.scaleFor(r);
     F(r.x - 3, r.y - 3, r.w + 6, r.h + 6, '#120c08');
     F(r.x, r.y + wallH, r.w, r.h - wallH, theme.floorA);
     if (theme.floorPattern === 'planks')
@@ -588,16 +593,35 @@ export class ThemedRoomPainter {
       }
     else if (theme.floorPattern === 'tiles')
       for (let yy = r.y + wallH; yy < r.y + r.h; yy += 10)
-        for (let xx = r.x + (((yy - r.y - 24) / 10) % 2 ? 10 : 0); xx < r.x + r.w; xx += 20) F(xx, yy, Math.min(10, r.x + r.w - xx), Math.min(10, r.y + r.h - yy), theme.floorB);
+        for (let xx = r.x + (((yy - r.y - wallH) / 10) % 2 ? 10 : 0); xx < r.x + r.w; xx += 20) F(xx, yy, Math.min(10, r.x + r.w - xx), Math.min(10, r.y + r.h - yy), theme.floorB);
+    else if (theme.floorPattern !== 'carpet') this.paintGround(r, wallH, theme);
     else for (let yy = r.y + wallH + 2; yy < r.y + r.h; yy += 3) for (let xx = r.x + ((yy / 3) % 2 ? 1 : 0); xx < r.x + r.w; xx += 4) F(xx, yy, 1, 1, theme.floorB);
+    if (theme.scene) {
+      const scenery = new SceneryPainter(F);
+      scenery.paintBackdrop(r, theme.wall, theme.scene.land, theme.scene.landColor, theme.scene.weather);
+      scenery.paintWeather(r, theme.scene.weather);
+      return;
+    }
     F(r.x, r.y, r.w, wallH, theme.wall);
     F(r.x, r.y + wallH - 3, r.w, 3, theme.wallTrim);
     F(r.x, r.y + wallH, r.w, 1, '#00000055');
   }
 
+  /** 풍경이 있는 방은 뒤쪽을 더 높게 씀 */
+  static wallHeight(theme: ShelfTheme): number {
+    return theme.scene ? SceneryPainter.height : 24;
+  }
+
+  /** 바깥 땅: 눈 · 풀 · 모래 · 물의 결을 어긋나게 찍음 */
+  private paintGround(r: Rect, wallH: number, theme: ShelfTheme) {
+    const [stepX, stepY, w, h] = { snow: [22, 9, 8, 1], grass: [11, 7, 1, 3], sand: [13, 6, 2, 1], water: [20, 6, 10, 1] }[theme.floorPattern as 'snow' | 'grass' | 'sand' | 'water'];
+    for (let yy = r.y + wallH + 3, line = 0; yy + h < r.y + r.h; yy += stepY, line++)
+      for (let xx = r.x + 2 + ((line * 7) % stepX); xx + w < r.x + r.w; xx += stepX) this.F(xx, yy, w, h, theme.floorB);
+  }
+
   /** 벽 소품: LV 2마다 하나 (LV.1 = 1개), 책장 오른쪽부터 */
   paintWall(r: Rect, theme: ShelfTheme, level: number, startX: number) {
-    const count = ThemedRoomPainter.wallPropCount(level);
+    const count = theme.wallProps.length ? ThemedRoomPainter.wallPropCount(level) : 0;
     const scale = ThemedRoomPainter.scaleFor(r);
     let x = startX;
     for (let i = 0; i < count; i++) {
@@ -619,7 +643,7 @@ export class ThemedRoomPainter {
     const scale = ThemedRoomPainter.scaleFor(r);
     const gapX = 12 * scale;
     const gapY = 10 * scale;
-    const floorTop = r.y + 32 * scale;
+    const floorTop = r.y + (ThemedRoomPainter.wallHeight(theme) + 8) * scale;
     const left = r.x + 26 * scale;
     const right = r.x + r.w - 8;
     const bottom = r.y + r.h - bottomReserve;
@@ -628,9 +652,9 @@ export class ThemedRoomPainter {
     let y = floorTop;
     for (let i = 0; i < want; i++) {
       const item = theme.floorProps[i % theme.floorProps.length];
+      if (item.w * scale > right - left) continue; // 좁은 방에 안 들어가는 큰 소품은 방이 넓어지면 놓임
       const gap = row.items.length ? gapX : 0;
       if (row.width + gap + item.w * scale > right - left) {
-        if (!row.items.length) break;
         rows.push(row);
         y += row.height + gapY;
         row = { items: [], width: 0, height: 0 };

@@ -65,6 +65,17 @@ export interface ShelfThemeChoice {
   palette?: ThemePalette;
 }
 
+/** 실내 바닥 셋 + 바깥 땅 넷 */
+export type FloorPattern = 'planks' | 'tiles' | 'carpet' | 'snow' | 'grass' | 'sand' | 'water';
+export type SceneLand = 'mountain' | 'sea' | 'forest' | 'city' | 'field' | 'desert' | 'space';
+export type SceneWeather = 'none' | 'snow' | 'rain' | 'stars' | 'petals' | 'leaves';
+/** 풍경: 하늘색은 테마의 wall을 씀 */
+export interface ThemeScene {
+  land: SceneLand;
+  landColor: string;
+  weather: SceneWeather;
+}
+
 /** AI와 만든 테마: 그림이 아니라 색과 "이미 있는 소품 이름"만 (ThemeDesign이 검사한 것) */
 export interface CustomTheme {
   label: string;
@@ -72,7 +83,9 @@ export interface CustomTheme {
   wallTrim: string;
   floorA: string;
   floorB: string;
-  floorPattern: 'planks' | 'tiles' | 'carpet';
+  floorPattern: FloorPattern;
+  /** 방 뒤에 펼쳐지는 풍경 (12/24). 없으면 실내 */
+  scene?: ThemeScene;
   wallProps: string[];
   floorProps: string[];
 }

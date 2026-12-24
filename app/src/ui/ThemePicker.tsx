@@ -64,7 +64,7 @@ export function ThemePicker({ kind, value, madeTheme, first, onChange }: {
 }
 
 /**
- * AI와 테마 만들기 (12/24). AI는 색과 이미 있는 소품만 고르고, ThemeDesign이 검사합니다.
+ * AI와 테마 만들기 (12/24). AI는 색 · 풍경 · 날씨 · 이미 있는 소품을 고르고, ThemeDesign이 검사합니다.
  * 만든 것은 미리보기로만 보여 주고, "테마 적용하기"를 눌러야 서가에 저장됩니다.
  */
 export function ThemeMaker({ shelf, onMade }: { shelf: Shelf; onMade: (theme: CustomTheme) => void }) {
@@ -72,15 +72,21 @@ export function ThemeMaker({ shelf, onMade }: { shelf: Shelf; onMade: (theme: Cu
   const [wish, setWish] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
+  const [missing, setMissing] = useState<string[]>([]);
   if (!ai.isEnabled) return <p class="cap">설정에서 AI 도움을 켜면, 원하는 분위기를 적어 이 서가만의 테마를 만들 수 있어요.</p>;
   const make = async () => {
     if (!wish.trim() || busy) return;
     setBusy(true);
     setError('');
+    setMissing([]);
     try {
       const catalog = ThemeOfShelf.catalog();
-      const made = ThemeDesign.check(await ai.designTheme(wish, shelf.name, catalog), catalog);
-      if (made) onMade(made);
+      const answer = await ai.designTheme(wish, shelf.name, catalog);
+      const made = ThemeDesign.check(answer, catalog, wish);
+      if (made) {
+        onMade(made);
+        setMissing(ThemeDesign.missing(answer));
+      }
       else setError('이번에는 테마를 완성하지 못했어요. 다시 만들거나 설명을 조금 바꿔 주세요.');
     } catch (e) {
       setError(explainAiError(e));
@@ -95,7 +101,8 @@ export function ThemeMaker({ shelf, onMade }: { shelf: Shelf; onMade: (theme: Cu
         <input id="theme-wish" value={wish} maxLength={100} placeholder="예: 비 오는 날 캠핑장" onInput={(e) => setWish(e.currentTarget.value)} onKeyDown={(e) => e.key === 'Enter' && make()} />
         <button class="btn" disabled={!wish.trim() || busy} onClick={make}>{busy ? '꾸미는 중…' : '만들기'}</button>
       </div>
-      <small>적은 설명과 서가 이름만 OpenAI로 보내요. 색과 소품을 골라 미리 보여 드리고, 적용하기 전에는 바뀌지 않아요.</small>
+      <small>적은 설명과 서가 이름만 OpenAI로 보내요. 풍경 · 날씨 · 색 · 소품을 골라 미리 보여 드리고, 적용하기 전에는 바뀌지 않아요.</small>
+      {missing.length > 0 && <p class="cap">아직 그릴 수 없어서 뺀 것: {missing.join(', ')}</p>}
       {error && <p class="ferr">! {error}</p>}
     </div>
   );

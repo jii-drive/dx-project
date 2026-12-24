@@ -103,8 +103,18 @@ export class LibrarianWalker {
   private static readonly speed = 1.6;
   private static readonly longestWalkMs = 3200;
 
-  constructor(private readonly home: Point) {
+  constructor(private home: Point) {
     [this.x, this.y] = home;
+  }
+
+  /** 지도 크기가 바뀌어 책상이 옮겨지면 사서도 새 책상으로 (걷던 길은 옛 지도의 길이라 그만둠) */
+  moveDesk(home: Point) {
+    if (home[0] === this.home[0] && home[1] === this.home[1]) return;
+    this.home = home;
+    [this.x, this.y] = home;
+    this.path = [];
+    this.routeFromHome = [];
+    this.arrive?.();
   }
 
   private get reducedMotion(): boolean {

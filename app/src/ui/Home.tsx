@@ -150,7 +150,8 @@ export function Home({ library, saveLibrary }: { library: Library; saveLibrary: 
 
   // ── 지도 그리기 · 걷는 사서 ──────────────────────────────────
   // 방 · 가구는 도서관이 바뀔 때만 따로 그려 두고(background), 매 장면에는 그 위에 걷는 사서만 다시 그립니다.
-  const walker = useMemo(() => new LibrarianWalker(LibraryMap.librarianHome), []);
+  const walker = useMemo(() => new LibrarianWalker(libraryMap.librarianHome), []);
+  useEffect(() => walker.moveDesk(libraryMap.librarianHome), [walker, libraryMap]);
   const mapBackground = useMemo(() => document.createElement('canvas'), []);
   /**
    * LEVEL UP 연출 동안 지도 배경을 "오르기 전" 도서관으로 붙잡아 둠 (12/23).
@@ -762,7 +763,7 @@ export function Home({ library, saveLibrary }: { library: Library; saveLibrary: 
   };
 
   /**
-   * 서가를 창고에 보관 (12/23 V2): 사서가 그 방에 가서 책을 안고 → 로비 뒤 창고 문으로 옮긴 뒤 → 방이 빈 방("+")이 됨.
+   * 서가를 창고에 보관 (12/23 V2): 사서가 그 방에 가서 책을 안고 → 사서 방 뒤 창고로 옮긴 뒤 → 방이 빈 방("+")이 됨.
    * 저장은 옮기기를 마친 뒤에 합니다. 먼저 저장하면 방이 사라져 사서가 갈 곳이 없어지므로.
    */
   const storeShelf = async (shelfId: string) => {
@@ -779,7 +780,7 @@ export function Home({ library, saveLibrary }: { library: Library; saveLibrary: 
     sparkleAt({ kind: 'storage' }, stored);
     comeBackToDeskSoon();
     setLibrarianSays({
-      text: `${withParticle(shelf.name, '을', '를')} 창고에 보관했어요. 방은 빈 방이 되었고, 도장 · LV · 책은 그대로예요.\n로비 뒤 창고 문을 누르면 언제든 다시 배치할 수 있어요.`,
+      text: `${withParticle(shelf.name, '을', '를')} 창고에 보관했어요. 방은 빈 방이 되었고, 도장 · LV · 책은 그대로예요.\n사서 방 뒤 창고를 누르면 언제든 다시 배치할 수 있어요.`,
     });
   };
 
@@ -1110,7 +1111,7 @@ export function Home({ library, saveLibrary }: { library: Library; saveLibrary: 
             <canvas ref={mapCanvas} width={mapWidth * mapGrid.cellPixels} height={mapHeight * mapGrid.cellPixels} onClick={openWhatWasClicked} />
             {/* 이름표: 캔버스 글자 대신 화면 글자로 (서비스 글자 체계와 같은 크기 · 글꼴, 12/23) */}
             {libraryMap.labels(libraryOnMap).map((label) => (
-              <span key={label.key} class={`maplabel ml-${label.tone}`} style={{ left: `${(label.x / mapWidth) * 100}%`, top: `${(label.y / mapHeight) * 100}%`, maxWidth: label.maxWidth ? `${(label.maxWidth / mapWidth) * 100}%` : undefined }}>
+              <span key={label.key} class={`maplabel ml-${label.tone}${label.align ? ` at-${label.align}` : ''}`} style={{ left: `${(label.x / mapWidth) * 100}%`, top: `${(label.y / mapHeight) * 100}%`, maxWidth: label.maxWidth ? `${(label.maxWidth / mapWidth) * 100}%` : undefined }}>
                 <span>{label.name}</span>
                 {label.detail && <small>{label.detail}</small>}
               </span>
