@@ -1,4 +1,5 @@
 import { SCREEN_TEXT } from '../config';
+import { ItemFile } from './ItemFile';
 import { LibraryLookup } from './LibraryLookup';
 import type { Item, Library } from './model';
 
@@ -25,7 +26,7 @@ export class MarkdownExporter {
     return text.replace(/[\\/:*?"<>|#^[\]]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 80) || '제목 없음';
   }
 
-  /** 자료 하나의 마크다운 */
+  /** 자료 하나의 마크다운. 모양을 바꾸면 되돌려 읽는 ItemFile도 함께 고쳐야 함 */
   itemMarkdown(library: Library, item: Item): string {
     const shelf = LibraryLookup.findShelf(library, item.shelfId);
     const quote = (value: string) => JSON.stringify(value);
@@ -41,10 +42,10 @@ export class MarkdownExporter {
     ];
     const body = [`# ${item.title}`, ''];
     if (item.tasks.length) {
-      body.push('## 할 일', ...item.tasks.map((task) => `- [${task.done ? 'x' : ' '}] ${task.text}${task.when ? ` (${task.when})` : ''}`), '');
+      body.push(`## ${ItemFile.tasksHeading}`, ...item.tasks.map((task) => `- [${task.done ? 'x' : ' '}] ${ItemFile.taskText(task)}`), '');
     }
-    if (item.summary.length) body.push('## 사서 요약', ...item.summary.map((line) => `- ${line}`), '');
-    body.push('## 내 메모', item.note || '');
+    if (item.summary.length) body.push(`## ${ItemFile.summaryHeading}`, ...item.summary.map((line) => `- ${line}`), '');
+    body.push(`## ${ItemFile.noteHeading}`, item.note || '');
     return [...frontmatter, '', ...body].join('\n').trimEnd() + '\n';
   }
 

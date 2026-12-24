@@ -130,6 +130,22 @@ export class GrowthKeeper {
   }
 
   /**
+   * 폴더 PC에서 할 일을 고친 뒤 (12/24): 새로 체크한 것들을 하나씩 해낸 것으로 하고 도장을 모아 돌려줍니다.
+   * 체크한 것이 없어도, 남은 할 일을 지워 모두 해낸 자료가 되었으면 서가에 꽂습니다.
+   */
+  completeTasksCheckedInFile(library: Library, itemId: string, taskIndexes: number[]): GrowthResult {
+    let total: GrowthResult = { library, newStamps: [], wasShelved: false };
+    const add = (next: GrowthResult) => {
+      const [first, last] = [total.shelfLevelUp, next.shelfLevelUp];
+      const shelfLevelUp = first && last ? { ...last, fromLevel: first.fromLevel, fromSize: first.fromSize } : (last ?? first);
+      total = { library: next.library, newStamps: [...total.newStamps, ...next.newStamps], wasShelved: total.wasShelved || next.wasShelved, shelfLevelUp };
+    };
+    for (const index of taskIndexes) add(this.completeTask(total.library, itemId, index));
+    add(this.catchUpStampsAfterShelfChosen(total.library, itemId));
+    return total;
+  }
+
+  /**
    * 지식을 습득합니다: 서가에 꽂고 습득 도장 (꽂을 서가가 있어야 함).
    * 사서가 정리해 둔 요약이 있으면 이때 서가 위키에도 넣습니다 (12/23 기획자 결정, docs/beta-plan.md 부록 "링크 읽기").
    * 습득할 때 넣는 까닭: 아직 습득하지 않은(방출할 수도 있는) 자료가 위키에 섞이지 않게, 그리고 서가에 들이는 순간과 위키가 함께 자라게.

@@ -88,3 +88,47 @@ describe('LibraryEditor: 자료 · 서가 고치기', () => {
     expect(library.removedItems.map((r) => r.id)).toEqual([cats.id]);
   });
 });
+
+describe('꽂힌 책을 다른 서가로 옮기기 (12/24)', () => {
+  function shelvedKnowledge() {
+    const world = new TestLibrary();
+    const { editor, growth } = world.services;
+    const link = world.addLink('https://ex.com/a');
+    const study = world.shelfIdOf('study');
+    const other = world.library.shelves.find((shelf) => shelf.id !== study)!.id;
+    const knowledge = { ...world.library.items[0], branch: 'know' as const, tasks: [], shelfId: study, title: '어포던스', summary: ['행동 유도성'] };
+    world.library = growth.absorbKnowledge(editor.replaceItem(world.library, knowledge), link.id).library;
+    return { world, id: link.id, study, other, wikiOf: (shelfId: string) => world.library.shelves.find((shelf) => shelf.id === shelfId)!.wiki };
+  }
+
+  it('도장은 원래 서가에 남고, 책과 위키 글은 새 서가로 간다. 되돌리면 제자리', () => {
+    const { world, id, study, other, wikiOf } = shelvedKnowledge();
+    const { editor } = world.services;
+    const stamps = world.library.stamps;
+    const moved = editor.moveShelvedBook(world.library, id, other);
+    world.library = moved.library;
+    expect(moved.movedWiki).toBe(true);
+    expect(world.library.stamps).toEqual(stamps);
+    expect(stamps[0].shelfId).toBe(study);
+    expect(world.library.items[0]).toMatchObject({ shelfId: other, where: 'shelf', inWiki: true });
+    expect(wikiOf(other)).toContain('## 어포던스\n- 행동 유도성\n- [[어포던스]]');
+    expect(wikiOf(study)).not.toContain('어포던스');
+    world.library = editor.moveShelvedBook(world.library, id, study).library;
+    expect(wikiOf(study)).toContain('[[어포던스]]');
+    expect(world.library.stamps).toEqual(stamps);
+  });
+
+  it('위키 글을 못 찾으면 다시 기록할 수 있게 하고, 창고에 있는 서가 · 새로운 도서의 책은 옮기지 않는다', () => {
+    const { world, id, study, other, wikiOf } = shelvedKnowledge();
+    const { editor } = world.services;
+    const rewritten = editor.replaceShelfWiki(world.library, study, '# 공부\n내가 다시 쓴 글');
+    const moved = editor.moveShelvedBook(rewritten, id, other);
+    expect(moved).toMatchObject({ movedWiki: false, library: { items: [{ shelfId: other, inWiki: false }] } });
+    expect(moved.library.shelves.find((shelf) => shelf.id === study)!.wiki).toBe('# 공부\n내가 다시 쓴 글');
+    expect(wikiOf(other)).not.toContain('어포던스');
+    const stored = editor.setShelfStored(world.library, other, true);
+    expect(editor.moveShelvedBook(stored, id, other).library).toBe(stored);
+    const fresh = world.addLink('https://ex.com/b');
+    expect(editor.moveShelvedBook(world.library, fresh.id, other).library).toBe(world.library);
+  });
+});

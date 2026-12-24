@@ -44,6 +44,8 @@
 .pc .nolist .cols { grid-template-columns: minmax(0, 1fr); }
 .pc .nolist .files { display: none; }
 .pc .nolist .page > * { width: 100%; max-width: 760px; margin-left: auto; margin-right: auto; }
+/* 자료의 파일 정보: 소냐가 적는 칸이라 고칠 수 없음 */
+.pc .info { max-width: 760px; margin: 0 0 14px; padding: 0 0 0 64px; font: inherit; line-height: 1.6; color: var(--ink2); white-space: pre-wrap; overflow-wrap: anywhere; }
 /* 보이는 글과 입력 칸은 글꼴 · 줄 바꿈이 똑같아야 커서가 맞음 */
 .pc .paper pre, .pc .paper textarea { margin: 0; padding: 0 0 0 64px; font: var(--size)/1.75 GalmuriMono11, 'Noto Sans KR', monospace; letter-spacing: 0; white-space: pre-wrap; overflow-wrap: anywhere; word-break: keep-all; tab-size: 2; }
 .pc .paper pre { min-height: 200px; }

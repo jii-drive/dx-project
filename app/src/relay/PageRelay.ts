@@ -50,9 +50,16 @@ export class PageRelay {
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), this.rules.timeoutMs);
     try {
+      const video = SpecialSites.youTubeVideoId(target);
+      if (video) return await this.readVideo(video, controller.signal);
       let page = await this.open(SpecialSites.readableAddress(target), controller.signal);
       // 줄인 주소(naver.me 등)는 열어 봐야 진짜 주소를 앎: 따로 읽어야 하는 사이트였으면 그 주소로 한 번 더 엶
       const arrivedAt = page.url ? new URL(page.url) : null;
+      const arrivedVideo = arrivedAt && SpecialSites.youTubeVideoId(arrivedAt);
+      if (arrivedVideo) {
+        await page.body?.cancel().catch(() => undefined);
+        return await this.readVideo(arrivedVideo, controller.signal);
+      }
       const better = arrivedAt && SpecialSites.readableAddress(arrivedAt);
       if (arrivedAt && better && better.hostname !== arrivedAt.hostname && PageRelay.isPublicWebAddress(better)) {
         await page.body?.cancel().catch(() => undefined);
@@ -60,12 +67,26 @@ export class PageRelay {
       }
       if (!page.ok) return PageRelay.answer(502, { error: `페이지가 ${page.status}로 답했어요` });
       if (!(page.headers.get('Content-Type') ?? '').includes('html')) return PageRelay.answer(415, { error: '글 페이지가 아니에요' });
-      return PageRelay.answer(200, await this.infoFrom(page, page.url ? new URL(page.url) : target));
+      return PageRelay.answer(200, await this.infoFrom(page));
     } catch {
       return PageRelay.answer(504, { error: controller.signal.aborted ? '페이지가 너무 오래 걸려요' : '페이지를 열지 못했어요' });
     } finally {
       clearTimeout(timer);
     }
+  }
+
+  /** 유튜브: 영상 페이지에서 제목 · 설명을 읽고, 막히거나 못 찾으면 공식 제목 주소에서 제목만 */
+  private async readVideo(videoId: string, signal: AbortSignal): Promise<Response> {
+    const page = await this.open(new URL(`https://www.youtube.com/watch?v=${videoId}`), signal).catch(() => null);
+    if (page?.ok) {
+      const { maxBytes, maxTextChars } = this.rules;
+      const info = SpecialSites.youTubeInfo(await this.readUpTo(page, maxBytes, SpecialSites.hasWholeVideoDescription), maxTextChars);
+      if (info?.title) return PageRelay.answer(200, info);
+    } else await page?.body?.cancel().catch(() => undefined);
+    const official = await this.open(SpecialSites.videoTitleAddress(videoId), signal);
+    if (!official.ok) return PageRelay.answer(502, { error: `유튜브가 ${official.status}로 답했어요` });
+    const { title } = (await official.json()) as { title?: unknown };
+    return typeof title === 'string' && title ? PageRelay.answer(200, { title: title.slice(0, 200), description: '', text: '' }) : PageRelay.answer(502, { error: '영상 제목을 찾지 못했어요' });
   }
 
   private open(url: URL, signal: AbortSignal): Promise<Response> {
@@ -77,13 +98,9 @@ export class PageRelay {
     });
   }
 
-  private async infoFrom(page: Response, address: URL): Promise<PageInfo> {
+  private async infoFrom(page: Response): Promise<PageInfo> {
     const { maxBytes, maxTextChars } = this.rules;
-    const isVideo = SpecialSites.youTubeVideoId(address) !== null;
-    const html = await this.readUpTo(page, maxBytes, isVideo ? SpecialSites.hasWholeVideoDescription : undefined);
-    // 유튜브의 보통 본문은 약관 글뿐이라, 영상 정보를 못 찾으면 본문 없이 제목 · 설명만 돌려줌
-    if (isVideo) return SpecialSites.youTubeInfo(html, maxTextChars) ?? { ...new PageInfoExtractor(maxTextChars).extract(html), text: '' };
-    return new PageInfoExtractor(maxTextChars).extract(html);
+    return new PageInfoExtractor(maxTextChars).extract(await this.readUpTo(page, maxBytes));
   }
 
   /** 정한 크기까지, 또는 필요한 것을 다 받을 때까지만 읽고 멈춤 */

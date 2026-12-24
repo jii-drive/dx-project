@@ -56,6 +56,25 @@ export class ShelfWiki {
     return sections.find((section) => section.linkName === linkName) ?? sections.find((section) => section.heading === item.title);
   }
 
+  /**
+   * 그 자료의 글을 위키에서 떼어 냅니다 (12/24, 꽂힌 책을 다른 서가로 옮길 때). 사용자가 고친 글 · 작은 제목(###)까지 그대로.
+   * 여러 자료를 함께 엮은 덩어리는 이 책만의 글이 아니라서 떼지 않습니다. 뗄 글이 없으면 taken은 ''.
+   */
+  static takeOut(wiki: string, item: Item): { rest: string; taken: string } {
+    // "## 제목"이 시작하는 자리마다 나눔. 첫 조각은 "# 서가 이름"과 머리글
+    const blocks = wiki.split(/^(?=##\s)/m);
+    const linksIn = (block: string) => [...block.matchAll(/\[\[([^\]]+)\]\]/g)].map((link) => link[1].trim());
+    const linkName = ShelfWiki.linkNameOf(item);
+    const isBlock = (block: string) => /^##\s/.test(block);
+    const standsFor = (block: string) => ShelfWiki.sections(block).some((section) => section.linkName === linkName);
+    const headingIs = (block: string) => block.split('\n', 1)[0].replace(/^##\s+/, '').trim() === item.title;
+    const mine = blocks.find((block) => isBlock(block) && standsFor(block)) ?? blocks.find((block) => isBlock(block) && headingIs(block) && !linksIn(block).length);
+    const standaloneLinks = mine ? new Set(ShelfWiki.sections(mine).map((section) => section.linkName).filter((name) => name && name !== linkName)) : new Set();
+    if (!mine || standaloneLinks.size) return { rest: wiki, taken: '' };
+    const rest = blocks.filter((block) => block !== mine).join('').trimEnd();
+    return { rest: rest ? `${rest}\n` : '', taken: `${mine.trimEnd()}\n` };
+  }
+
   /** [[이름]]이 가리키는 자료 (서가 창의 위키에서 링크를 누르면 그 책으로 가려고) */
   static itemForLink(items: Item[], linkName: string): Item | undefined {
     return items.find((item) => ShelfWiki.linkNameOf(item) === linkName) ?? items.find((item) => item.title === linkName);

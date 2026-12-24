@@ -310,11 +310,13 @@ export function Home({ library, saveLibrary }: { library: Library; saveLibrary: 
     comeBackToDeskSoon();
     const { item } = result;
     const aiNote = result.aiFailed ? (sonia.ai.isEnabled ? '\n(AI 도움에 연결하지 못해 갈래만 바꿨어요)' : '\n(AI 도움이 꺼져 있어 갈래만 바꿨어요)') : '';
-    const readNote = item.readFrom === 'description' || item.readFrom === 'title' ? '\n(페이지 설명만 보고 정리했어요)' : item.readFrom === 'link-only' ? '\n(페이지를 열지 못해 주소만 봤어요)' : '';
+    const readNote = item.readFrom === 'description' ? '\n(페이지 설명만 보고 정리했어요)' : item.readFrom === 'title' ? '\n(제목만 읽을 수 있었어요)' : item.readFrom === 'link-only' ? '\n(페이지를 열지 못해 주소만 봤어요)' : '';
     const body =
       branch === 'todo'
         ? `${quoted(item.title)} 할 일 ${item.tasks.length}개로 나눴어요.\n${item.tasks.map((task, index) => `${index + 1}. ${task.text}`).join('\n')}`
-        : `${quoted(item.title)} 핵심 ${item.summary.length}줄로 정리해 두었어요. 습득하면 서가 위키에도 들어가요.`;
+        : !item.summary.length
+          ? `${quoted(item.title)} 지식으로 두었어요.`
+          : `${quoted(item.title)} 핵심 ${item.summary.length}줄로 정리해 두었어요. 습득하면 서가 위키에도 들어가요.`;
     setLibrarianSays({
       text: body + readNote + aiNote,
       choices: [{ label: '펼쳐 보기', kind: 'pri', run: () => setOpenWindow({ kind: 'book', itemId: item.id }) }, { label: '계속하기' }],
@@ -431,7 +433,7 @@ export function Home({ library, saveLibrary }: { library: Library; saveLibrary: 
   // ── 해내기 · 습득하기 · 방출하기 ───────────────────────────
 
   /** 꽂을 곳 서가가 창고에 있으면 먼저 다시 배치할지 묻고, 답하면 continueWith를 이어서 부릅니다 */
-  const askToBringShelfBackIfStored = (itemId: string, continueWith: (base: Library) => void) => {
+  const askToBringShelfBackIfStored = (itemId: string, continueWith: (base: Library) => void, library: Library = latestLibrary.current) => {
     const item = LibraryLookup.findItem(library, itemId);
     const shelf = item && LibraryLookup.findShelf(library, item.shelfId);
     if (!shelf?.stored) return continueWith(library);
@@ -624,6 +626,7 @@ export function Home({ library, saveLibrary }: { library: Library; saveLibrary: 
       // 서가 미정에서 서가를 정했으면 밀린 도장부터 (docs/grip T8)
       // 사서의 말에 붙은 버튼으로도 부르므로 누를 때의 최신 도서관을 씀
       const current = latestLibrary.current;
+      if (shelfId && LibraryLookup.findItem(current, itemId)?.where === 'shelf') return moveShelvedBook(itemId, shelfId);
       const moved = editor.moveItemToShelf(current, itemId, shelfId);
       const caughtUp = growth.catchUpStampsAfterShelfChosen(moved, itemId);
       if (caughtUp.newStamps.length || caughtUp.wasShelved) return celebrateGrowth(caughtUp, LibraryLookup.findItem(moved, itemId)!, 'shelfChosen');
@@ -809,6 +812,37 @@ export function Home({ library, saveLibrary }: { library: Library; saveLibrary: 
     sparkleAt({ kind: 'storage' }, stored);
     comeBackToDeskSoon();
     setLibrarianSays({ text: `${quoted(item.title)} 창고에 치워 두었어요. 도장은 그대로이고, 창고에서 언제든 다시 꽂을 수 있어요.` });
+  };
+
+  /** 꽂힌 책을 다른 서가로 (12/24): 사서가 옛 서가에서 책을 들고 새 서가로 감. 도장은 옛 서가에 남음을 알림 */
+  const moveShelvedBook = async (itemId: string, toShelfId: string) => {
+    const before = latestLibrary.current;
+    const item = LibraryLookup.findItem(before, itemId);
+    const from = item && LibraryLookup.findShelf(before, item.shelfId);
+    const to = LibraryLookup.findShelf(before, toShelfId);
+    const { library: moved, movedWiki } = editor.moveShelvedBook(before, itemId, toShelfId);
+    if (!item || !to || moved === before) return;
+    if (!(await saveLibrary(moved))) return;
+    setOpenWindow(null);
+    const inStorage = !!item.storedAt;
+    await walkTo(from && !from.stored && !inStorage ? { kind: 'shelf', shelfId: from.id } : { kind: 'storage' }, { carrying: true }, moved);
+    const target: WalkTarget = inStorage ? { kind: 'storage' } : { kind: 'shelf', shelfId: to.id };
+    if (!inStorage) await walkTo(target, { carrying: true }, moved);
+    walker.setPose({});
+    sparkleAt(target, moved);
+    comeBackToDeskSoon();
+    const stampsLeft = from ? moved.stamps.filter((stamp) => stamp.itemId === itemId && stamp.shelfId === from.id).length : 0;
+    setLibrarianSays({
+      text: [
+        `${quoted(item.title)} ${withParticle(to.name, '으로', '로')} 옮겼어요.${movedWiki ? ' 위키에 적은 글도 함께 옮겼어요.' : ''}`,
+        ...(stampsLeft ? [`도장 ${stampsLeft}개는 해낸 기록이라 ${from!.name}에 그대로 남아요.`] : []),
+        ...(item.inWiki && !movedWiki && from ? [`위키 글은 다른 글과 섞여 있어 ${from.name} 위키에 그대로 두었어요.`] : []),
+      ].join('\n'),
+      choices: [
+        { label: '계속하기' },
+        ...(from && !from.stored ? [{ label: '되돌리기', run: () => void moveShelvedBook(itemId, from.id) }] : []),
+      ],
+    });
   };
 
   /** 창고에 치운 책을 서가에 다시 꽂기 */
@@ -1012,6 +1046,31 @@ export function Home({ library, saveLibrary }: { library: Library; saveLibrary: 
   const folderHandlers: FolderHandlers = {
     openBook: (itemId) => setOpenWindow({ kind: 'book', itemId }),
     saveWiki: shelfHandlers.saveWiki,
+    // 자료 파일 고치기 (12/24): 글을 먼저 저장하고, 새로 체크한 할 일이 있으면 자료 펼치기에서 해냈을 때와 똑같이 도장을 찍음
+    saveItem: async (itemId, body) => {
+      const edited = editor.rewriteItemFromFile(latestLibrary.current, itemId, body);
+      if (!(await saveLibrary(withFreshRecommendations(edited.library)))) return null;
+      const saved = edited.library;
+      const finish = (base: Library) => {
+        const grown = growth.completeTasksCheckedInFile(base, itemId, edited.newlyChecked);
+        if (edited.newlyChecked.length || grown.newStamps.length || grown.wasShelved) void celebrateGrowth(grown, LibraryLookup.findItem(base, itemId)!, 'completeTask');
+        return grown;
+      };
+      const shelfId = LibraryLookup.findItem(saved, itemId)?.shelfId ?? null;
+      if (edited.newlyChecked.length && LibraryLookup.findShelf(saved, shelfId)?.stored) {
+        // 창고에 보관한 서가면 다시 배치할지 사서가 물음: PC가 사서의 말을 가리므로 PC를 끔
+        setOpenWindow(null);
+        askToBringShelfBackIfStored(itemId, (base) => void finish(base), saved);
+        return '저장했어요';
+      }
+      const stamps = finish(saved).newStamps.length;
+      // 사서의 말은 PC에 가려 보이지 않으므로 PC 아래 줄에서도 알림
+      if (stamps) return `저장했어요. 대출 카드에 도장 ${stamps}개를 찍었어요`;
+      if (edited.newlyChecked.length) return '저장했어요. 꽂을 서가가 정해지면 도장을 찍어요';
+      if (edited.keptDone) return '저장했어요. 해낸 일의 체크는 풀리지 않아요';
+      if (edited.movedToNote) return '저장했어요. 칸 밖에 쓴 글은 내 메모로 옮겼어요';
+      return '저장했어요';
+    },
     exportNow,
     pickImport: async (file) => {
       try {

@@ -41,7 +41,7 @@ export function BookWindow({ lib, id, h, onClose }: { lib: Library; id: string; 
   // 갈래는 아직 새로운 도서에 있고 해낸 할 일이 없는 링크만 바꿈 (해낸 일은 줄이지 않음, HandOffService.chooseBranch)
   const canSwitchBranch = it.type === 'link' && !shelved && done === 0;
   const readFromNote =
-    it.readFrom === 'description' || it.readFrom === 'title' ? '페이지 설명만 보고 정리했어요 (영상 · 로그인 페이지는 내용을 읽지 못해요).' : it.readFrom === 'link-only' ? '페이지를 열지 못해 주소만 보고 정리했어요.' : '';
+    it.readFrom === 'description' ? '페이지 설명만 보고 정리했어요 (영상 · 로그인 페이지는 내용을 읽지 못해요).' : it.readFrom === 'title' ? '제목만 읽을 수 있었어요. 내용은 원본에서 확인해 주세요.' : it.readFrom === 'link-only' ? '페이지를 열지 못해 주소만 보고 정리했어요.' : '';
 
   const saveTasks = async () => {
     const err = await h.editTasks(it.id, editing!.split('\n'));
@@ -66,18 +66,16 @@ export function BookWindow({ lib, id, h, onClose }: { lib: Library; id: string; 
       )}
 
       <div class="field row2">
-        <label for="bk-shelf">꽂을 곳</label>
-        {shelved ? (
-          <span class={`tag ${it.shelfId ? '' : 'none'}`}>{KoreanText.shelfTagOf(lib, it)}</span>
-        ) : (
-          <select id="bk-shelf" value={it.shelfId ?? ''} onChange={(e) => h.move(it.id, (e.target as HTMLSelectElement).value || null)}>
-            <option value="">서가 미정</option>
-            {open.map((s) => (
-              <option value={s.id}>{s.name}{s.stored ? ' (창고)' : ''}</option>
-            ))}
-          </select>
-        )}
+        <label for="bk-shelf">{shelved ? '꽂힌 서가' : '꽂을 곳'}</label>
+        <select id="bk-shelf" value={it.shelfId ?? ''} onChange={(e) => h.move(it.id, (e.target as HTMLSelectElement).value || null)}>
+          {/* 꽂힌 책은 서가 미정으로 되돌리지 않음 (12/24: 다른 서가로 옮기기만) */}
+          {!(shelved && it.shelfId) && <option value="">서가 미정</option>}
+          {open.map((s) => (
+            <option value={s.id}>{s.name}{s.stored ? ' (창고)' : ''}</option>
+          ))}
+        </select>
       </div>
+      {shelved && open.length > 1 && <p class="cap">다른 서가로 옮길 수 있어요. 도장은 찍힌 서가에 그대로 남고, 위키에 적은 글은 함께 옮겨요.</p>}
 
       {/* 링크 읽기 (12/23): 사서가 할 일인지 지식인지 확신이 없을 때 묻기 */}
       {it.branchCheck === 'ask' && !shelved && (

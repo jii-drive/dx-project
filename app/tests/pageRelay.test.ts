@@ -117,6 +117,17 @@ describe('특별한 사이트 (네이버 블로그 · 유튜브)', () => {
     expect(await (await relay.relay(ask('https://youtu.be/dQw4w9WgXcQ'))).json()).toEqual({ title: '엑셀 "함수" 정리', description: '0:00 소개\n1:20 VLOOKUP', text: '' });
   });
 
+  it('유튜브 영상 페이지가 막히면(429) 공식 제목 주소에서 제목만 읽는다', async () => {
+    const opened: string[] = [];
+    const relay = new PageRelay({ timeoutMs: 1000, maxBytes: 1000, maxTextChars: 1000 }, async (url) => {
+      opened.push(url);
+      return url.includes('/oembed') ? new Response('{"title":"엑셀 10분 정리"}', { headers: { 'Content-Type': 'application/json' } }) : new Response('', { status: 429 });
+    });
+    expect(await (await relay.relay(ask('https://youtu.be/dQw4w9WgXcQ'))).json()).toEqual({ title: '엑셀 10분 정리', description: '', text: '' });
+    expect(opened[1]).toBe('https://www.youtube.com/oembed?format=json&url=https%3A%2F%2Fwww.youtube.com%2Fwatch%3Fv%3DdQw4w9WgXcQ');
+    expect((await new PageRelay({ timeoutMs: 1000, maxBytes: 1000, maxTextChars: 1000 }, async () => new Response('', { status: 429 })).relay(ask('https://youtu.be/dQw4w9WgXcQ'))).status).toBe(502);
+  });
+
   it('줄인 주소가 네이버 블로그로 이어지면 글이 든 주소로 한 번 더 연다', async () => {
     const opened: string[] = [];
     const relay = new PageRelay({ timeoutMs: 1000, maxBytes: 100_000, maxTextChars: 1000 }, async (url) => {

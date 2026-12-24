@@ -91,6 +91,14 @@ describe('OpenAiHelper', () => {
     expect(explainAiError(error)).toContain('HTTP 400');
   });
 
+  it('제목만 읽은 링크(막힌 유튜브 등)는 AI가 지어낸 단계 · 요약을 쓰지 않는다', async () => {
+    const page = { title: '엑셀 VLOOKUP 10분 정리', description: '', text: '' };
+    const reply = { title: '엑셀 VLOOKUP', branch: 'todo', confidence: 'high', shelf: null, tasks: ['지어낸 단계'], summary: ['지어낸 요약'], readFrom: 'text' };
+    const helper = new OpenAiHelper(new MemoryAiKeyStore('sk-test'), settings, fakeOpenAi({ content: reply }).fetchFn);
+    expect(await helper.analyzeLink('https://youtu.be/x', shelves, { page })).toMatchObject({ tasks: [{ text: '원본 열어 할 일 정리하기' }], summary: [], readFrom: 'title' });
+    expect(await helper.analyzeLink('https://youtu.be/x', shelves, { page, chosenBranch: 'know' })).toMatchObject({ tasks: [], summary: [], readFrom: 'title' });
+  });
+
   it('링크 읽기 답: 확신이 낮으면 물을 자료로, 마감은 마지막 할 일과 요약에, 사용자가 고른 갈래가 먼저', async () => {
     const page = { title: '청년 월세 지원 신청 안내', description: '1/31 마감', text: '' };
     const reply = { title: '청년 월세 지원', kind: '공고·신청', branch: 'know', confidence: 'low', shelf: null, tasks: ['자격 확인하기', '신청하기'], deadline: '2027-01-31', summary: [], readFrom: 'description', why: '신청이 필요해요' };

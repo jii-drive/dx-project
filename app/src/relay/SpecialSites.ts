@@ -4,7 +4,8 @@ import { PageInfoExtractor } from './PageInfoExtractor';
 /**
  * 보통 방법으로는 글이 안 읽히는 사이트의 사정 (12/24 더함). 순수 코드.
  * - 네이버 블로그: 보통 주소에는 빈 틀만 있고 글은 안쪽 창에 있음 → 글이 바로 든 모바일 주소로 바꿔 엶
- * - 유튜브: 화면을 나중에 그려서 본문이 없음 → 페이지 안에 적힌 영상 제목과 "더보기" 설명을 읽음 (영상 속 말은 읽지 못함)
+ * - 유튜브: 화면을 나중에 그려서 본문이 없음 → 페이지 안에 적힌 영상 제목과 "더보기" 설명을 읽음 (영상 속 말은 읽지 못함).
+ *   페이지가 막히면 공식 제목 주소에서 제목만 읽음
  */
 export class SpecialSites {
   /** 글이 실제로 들어 있는 주소. 특별한 사이트가 아니면 받은 주소 그대로 */
@@ -30,6 +31,13 @@ export class SpecialSites {
           ? (url.pathname.match(/^\/(?:shorts|live|embed)\/([^/]+)/)?.[1] ?? (url.pathname === '/watch' ? url.searchParams.get('v') : null))
           : null;
     return id && /^[\w-]{6,20}$/.test(id) ? id : null;
+  }
+
+  /** 유튜브가 공식으로 열어 둔 제목 주소 (oEmbed). 영상 페이지는 배포 서버의 요청을 자주 막지만(429) 여기는 열림 */
+  static videoTitleAddress(videoId: string): URL {
+    const address = new URL('https://www.youtube.com/oembed?format=json');
+    address.searchParams.set('url', `https://www.youtube.com/watch?v=${videoId}`);
+    return address;
   }
 
   /** 영상 설명까지 받았으면 더 받지 않아도 됨 (유튜브 페이지는 1.5MB나 되므로) */

@@ -75,11 +75,13 @@ export class OpenAiHelper implements AiHelper {
     if (!title || !branch) throw new AiHelperError('bad-answer');
     const shelf = shelves.find((s) => s.name === answer.shelf) ?? null;
     const deadline = typeof answer.deadline === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(answer.deadline) ? answer.deadline : null;
-    const taskTexts = branch === 'todo' ? OpenAiHelper.lines(answer.tasks, 5) : [];
+    // 제목만 읽었으면(막힌 유튜브 등) 사서가 단계 · 요약을 지어내도 쓰지 않음 (12/24). 갈래 · 서가 짐작만 받음
+    const readTitleOnly = !!page && !page.description && !page.text;
+    const taskTexts = branch === 'todo' && !readTitleOnly ? OpenAiHelper.lines(answer.tasks, 5) : [];
     // 마감이 보이면 마지막 할 일(대개 "신청하기")에 "마감 전"을 적어 둠 (WhenToDo: 날짜로 바꾸지 않고 적어 두기만)
     const tasks: Task[] = taskTexts.map((text, index) => ({ text, done: false, ...(deadline && index === taskTexts.length - 1 ? { when: '마감 전' } : {}) }));
-    const summary = OpenAiHelper.lines(answer.summary, branch === 'know' ? 5 : 2);
-    const readFrom: ReadFrom = (['text', 'description', 'title', 'link-only'] as const).find((r) => r === answer.readFrom) ?? (page ? 'title' : 'link-only');
+    const summary = readTitleOnly ? [] : OpenAiHelper.lines(answer.summary, branch === 'know' ? 5 : 2);
+    const readFrom: ReadFrom = readTitleOnly ? 'title' : (['text', 'description', 'title', 'link-only'] as const).find((r) => r === answer.readFrom) ?? (page ? 'title' : 'link-only');
     const host = link.replace(/^https?:\/\//, '').replace(/^www\./, '').split(/[/?#]/)[0];
     return {
       title,

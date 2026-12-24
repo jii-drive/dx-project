@@ -6,6 +6,9 @@ import { MarkdownPainter } from './MarkdownPainter';
 import { PowerButton } from './PowerButton';
 import { SCREEN_TEXT } from '../config';
 import { DateMath } from '../domain/DateMath';
+import { ItemFile } from '../domain/ItemFile';
+import { EditRefusedError } from '../domain/LibraryEditor';
+import type { FolderFile } from '../domain/MarkdownExporter';
 import type { Library } from '../domain/model';
 import { useSyncStatus } from './AccountWindow';
 import { useSonia } from './SoniaContext';
@@ -15,25 +18,29 @@ import './folderPc.css';
 export interface FolderHandlers {
   openBook: (itemId: string) => void;
   saveWiki: (shelfId: string, text: string) => Promise<boolean>;
+  /** 자료 파일의 본문 저장. 저장했으면 알릴 말, 저장 공간 문제로 못 했으면 null. 글에 문제가 있으면 EditRefusedError */
+  saveItem: (itemId: string, body: string) => Promise<string | null>;
   exportNow: () => void;
   pickImport: (file: File) => void;
 }
 
 /**
- * S10 도서관 폴더: 사서 방의 PC를 켜서 내 마크다운 파일 보기 · 서가 위키 고치기 · 내보내기 · 불러오기.
+ * S10 도서관 폴더: 사서 방의 PC를 켜서 내 마크다운 파일 보기 · 서가 위키와 자료 고치기 · 내보내기 · 불러오기.
  * 12/24 기획자 결정: 종이 창 대신 8bit PC. 화면 안에는 지금 파일에 필요한 버튼만 두고 나머지는 PC 부품이 맡음
  * (드라이브 = 내보내기 · 불러오기, 손잡이 = 글자 색 · 크기, 전원 = 닫기).
- * 서가 위키(_위키.md)는 처음부터 고칠 수 있는 칸으로 엽니다 (12/23 기획자 요청: 폴더는 내 파일을 다루는 곳이라).
+ * 서가 위키(_위키.md, 12/23)와 자료(12/24)는 처음부터 고칠 수 있는 칸으로 엽니다 (기획자 요청: 폴더는 내 파일을 다루는 곳이라).
+ * 자료 맨 위의 파일 정보(갈래 · 서가 · 날짜)는 소냐가 적는 칸이라 보여 주기만 합니다.
  * 고친 뒤 저장하지 않고 닫거나 다른 파일로 옮기면, 고친 내용을 잃지 않게 저장할지 먼저 묻습니다.
  */
 export function FolderWindow({ lib, h, onClose }: { lib: Library; h: FolderHandlers; onClose: () => void }) {
   const { exporter } = useSonia();
   const syncStatus = useSyncStatus();
   const files = useMemo(() => exporter.allFolderFiles(lib).filter((f) => !f.path.startsWith('.sonia/')), [lib]);
+  /** 고른 파일. 제목을 고치거나 서가에 꽂히면 경로가 바뀌므로 경로가 아니라 자료 · 서가 번호로 기억 */
   const [sel, setSel] = useState<string | null>(null);
-  /** 고치는 중인 위키 글 (위키 파일을 골랐을 때만) */
+  /** 고치는 중인 글 (자료는 파일 정보를 뺀 본문) */
   const [edit, setEdit] = useState<string | null>(null);
-  /** 마지막으로 불러오거나 저장한 위키 글: 이것과 다르면 "고쳤는데 저장 안 함" */
+  /** 마지막으로 불러오거나 저장한 글: 이것과 다르면 "고쳤는데 저장 안 함" */
   const [savedText, setSavedText] = useState('');
   /** 저장할지 묻는 중이면, 답한 뒤 할 일 (닫기 · 다른 파일 열기 · 불러오기) */
   const [askBeforeLeaving, setAskBeforeLeaving] = useState<null | (() => void)>(null);
@@ -49,28 +56,42 @@ export function FolderWindow({ lib, h, onClose }: { lib: Library; h: FolderHandl
   const [driveMoving, setDriveMoving] = useState(false);
   const importInput = useRef<HTMLInputElement>(null);
 
-  const f = files.find((x) => x.path === sel);
+  const f = files.find((x) => keyOf(x) === sel);
+  const { info, body } = ItemFile.split(f?.text ?? '');
   const hasUnsavedEdit = edit !== null && edit !== savedText;
   const calm = Boolean(lib.calmerEffects) || (typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches);
 
-  const openFile = (path: string) => {
-    const file = files.find((x) => x.path === path);
-    setSel(path);
-    setEdit(file?.shelfId ? file.text : null);
-    setSavedText(file?.shelfId ? file.text : '');
+  const openFile = (file: FolderFile) => {
+    const text = ItemFile.split(file.text).body;
+    setSel(keyOf(file));
+    setEdit(text);
+    setSavedText(text);
     setNote(null);
   };
+  // 저장하면 소냐가 글 모양을 다듬고, 다른 창에서 할 일을 해내기도 함: 고치는 중이 아니면 화면의 글을 도서관에 맞춤
+  useEffect(() => {
+    if (!f || hasUnsavedEdit || edit === body) return;
+    setEdit(body);
+    setSavedText(body);
+  }, [body, saves, hasUnsavedEdit]);
   /** 저장하지 않은 고침이 있으면 먼저 묻고, 없으면 바로 함 */
   const leaveThen = (next: () => void) => (hasUnsavedEdit ? setAskBeforeLeaving(() => next) : next());
-  const saveWikiEdit = async () => {
-    if (!f?.shelfId || edit === null) return false;
-    const saved = await h.saveWiki(f.shelfId, edit);
-    if (saved) {
+  const saveEdit = async () => {
+    if (!f || edit === null) return false;
+    try {
+      const said = f.shelfId ? ((await h.saveWiki(f.shelfId, edit)) ? '저장했어요' : null) : await h.saveItem(f.itemId!, edit);
+      if (said === null) return false;
       setSavedText(edit);
       setSaves((n) => n + 1);
-      setNote('저장했어요');
+      setNote(said);
+      return true;
+    } catch (error) {
+      if (!(error instanceof EditRefusedError)) throw error;
+      // 저장할지 묻던 중이면 그 물음을 닫아, 까닭을 읽고 고칠 수 있게
+      setAskBeforeLeaving(null);
+      setNote(error.message);
+      return false;
     }
-    return saved;
   };
   const changeLook = (change: Partial<PcLook>) => {
     const next = { ...look, ...change };
@@ -114,7 +135,7 @@ export function FolderWindow({ lib, h, onClose }: { lib: Library; h: FolderHandl
   const folderName = KoreanText.folderNameOf(lib);
   const signedIn = syncStatus.kind === 'upToDate' || syncStatus.kind === 'syncing';
   const nextInk = SCREEN_INKS[(SCREEN_INKS.indexOf(look.ink) + 1) % SCREEN_INKS.length];
-  const status = note ?? (!f ? '왼쪽에서 파일을 골라 주세요' : edit === null ? '자료는 펼쳐서 고쳐요' : hasUnsavedEdit ? '고친 내용이 아직 저장되지 않았어요' : '바로 고칠 수 있어요');
+  const status = note ?? (!f ? '왼쪽에서 파일을 골라 주세요' : hasUnsavedEdit ? '고친 내용이 아직 저장되지 않았어요' : '바로 고칠 수 있어요');
 
   return (
     <div class="veil" onClick={(e) => e.target === e.currentTarget && leaveThen(onClose)}>
@@ -138,9 +159,9 @@ export function FolderWindow({ lib, h, onClose }: { lib: Library; h: FolderHandl
                               {!folded && inside.map((x) => {
                                 const name = x.path.split('/').slice(1).join('/');
                                 return (
-                                  <button key={x.path} class={`one ${x.path === sel ? 'on' : ''}`} aria-current={x.path === sel} title={name}
-                                    onClick={() => x.path !== sel && leaveThen(() => openFile(x.path))}>
-                                    {name}{x.path === sel && hasUnsavedEdit ? ' *' : ''}
+                                  <button key={keyOf(x)} class={`one ${x === f ? 'on' : ''}`} aria-current={x === f} title={name}
+                                    onClick={() => x !== f && leaveThen(() => openFile(x))}>
+                                    {name}{x === f && hasUnsavedEdit ? ' *' : ''}
                                   </button>
                                 );
                               })}
@@ -166,7 +187,8 @@ export function FolderWindow({ lib, h, onClose }: { lib: Library; h: FolderHandl
                         ) : (
                           <>
                             <p class="where">{f.path}</p>
-                            <Paper path={f.path} text={edit ?? f.text} onEdit={edit === null ? undefined : (text) => { setEdit(text); setNote(null); }} />
+                            {info && <pre class="info">{info.trimEnd()}</pre>}
+                            <Paper path={f.path} text={edit ?? body} onEdit={(text) => { setEdit(text); setNote(null); }} />
                           </>
                         )}
                       </section>
@@ -176,8 +198,8 @@ export function FolderWindow({ lib, h, onClose }: { lib: Library; h: FolderHandl
                         <button aria-expanded={!listHidden} onClick={() => setListHidden(!listHidden)}>{listHidden ? '▸ 목록 펼치기' : '◂ 목록 접기'}</button>
                       )}
                       <span class="say" role="status">{status}</span>
-                      {edit !== null && <button class="main" disabled={!hasUnsavedEdit} onClick={() => void saveWikiEdit()}>저장하기</button>}
-                      {f?.itemId && <button onClick={() => h.openBook(f.itemId!)}>자료 펼치기</button>}
+                      {f?.itemId && <button onClick={() => leaveThen(() => h.openBook(f.itemId!))}>자료 펼치기</button>}
+                      {f && <button class="main" disabled={!hasUnsavedEdit} onClick={() => void saveEdit()}>저장하기</button>}
                     </div>
                   </div>
                 </CurvedGlass>
@@ -189,7 +211,7 @@ export function FolderWindow({ lib, h, onClose }: { lib: Library; h: FolderHandl
                       <p>{f?.path} 파일을 고쳤지만 아직 저장하지 않았어요.</p>
                       <button onClick={() => setAskBeforeLeaving(null)}>계속 고치기</button>
                       <button onClick={() => { const next = askBeforeLeaving; setAskBeforeLeaving(null); next(); }}>저장하지 않기</button>
-                      <button class="main" onClick={async () => { const next = askBeforeLeaving; if (await saveWikiEdit()) { setAskBeforeLeaving(null); next(); } }}>저장하기</button>
+                      <button class="main" onClick={async () => { const next = askBeforeLeaving; if (await saveEdit()) { setAskBeforeLeaving(null); next(); } }}>저장하기</button>
                     </div>
                   </div>
                 )}
@@ -226,6 +248,8 @@ export function FolderWindow({ lib, h, onClose }: { lib: Library; h: FolderHandl
   );
 }
 
+const keyOf = (file: FolderFile) => (file.shelfId ? `shelf:${file.shelfId}` : `item:${file.itemId}`);
+
 /** PC를 켰을 때 첫 화면: 도서관의 저장 상태를 한 줄씩 알림 */
 function BootScreen({ lines, calm }: { lines: string[]; calm: boolean }) {
   const [shown, setShown] = useState(calm ? lines.length : 0);
@@ -237,18 +261,18 @@ function BootScreen({ lines, calm }: { lines: string[]; calm: boolean }) {
   return <div class="boot">{lines.slice(0, shown).map((line, i) => (i === 0 ? <b>{line}{'\n'}</b> : `${line}${i < lines.length - 1 ? '\n' : ''}`))}<span class="cursor" /></div>;
 }
 
-/** 글 한 장. 고칠 수 있으면 색 입힌 글 위에 투명한 입력 칸을 똑같이 겹침 (고치면서도 제목 · 이은 자료가 구분되게) */
-function Paper({ path, text, onEdit }: { path: string; text: string; onEdit?: (text: string) => void }) {
+/** 글 한 장. 색 입힌 글 위에 투명한 입력 칸을 똑같이 겹침 (고치면서도 제목 · 이은 자료가 구분되게) */
+function Paper({ path, text, onEdit }: { path: string; text: string; onEdit: (text: string) => void }) {
   return (
     <div class="paper">
-      <pre aria-hidden={onEdit ? 'true' : undefined}>
+      <pre aria-hidden="true">
         {MarkdownPainter.paint(text).map((line) => (
           <span class="line" data-number={line.headingNumber}>
             {line.pieces.map((piece) => (piece.kind === 'plain' ? piece.text : <span class={`ink-${piece.kind}`}>{piece.text}</span>))}{'\n'}
           </span>
         ))}
       </pre>
-      {onEdit && <textarea spellcheck={false} aria-label={`${path} 고치기`} value={text} onInput={(e) => onEdit((e.target as HTMLTextAreaElement).value)} />}
+      <textarea spellcheck={false} aria-label={`${path} 고치기`} value={text} onInput={(e) => onEdit((e.target as HTMLTextAreaElement).value)} />
     </div>
   );
 }

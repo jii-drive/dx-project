@@ -1,4 +1,7 @@
+import { ItemFile } from './ItemFile';
+import { MarkdownExporter } from './MarkdownExporter';
 import { ItemClassifier, type ItemAnalysis } from './ItemClassifier';
+import { ShelfWiki } from './ShelfWiki';
 import { WhenToDo } from './WhenToDo';
 import { LibraryLookup } from './LibraryLookup';
 import type { Clock, IdGenerator, Item, Library, Shelf, Task } from './model';
@@ -106,6 +109,38 @@ export class LibraryEditor {
     return this.replaceItem(library, { ...item, tasks, title: titleWasAutomatic ? ItemClassifier.memoTitleFor(tasks) : item.title });
   }
 
+  /**
+   * 폴더 PC에서 고친 자료 파일의 본문을 자료에 옮깁니다 (12/24 기획자 요청).
+   * 새로 체크한 할 일은 여기서 해낸 것으로 하지 않고 번호만 돌려줍니다 (도장은 GrowthKeeper의 일).
+   * 제목을 바꾸면 위키의 [[옛 이름]]도 새 이름으로 바꿔, 엮어 둔 것이 끊기지 않게 합니다.
+   */
+  rewriteItemFromFile(library: Library, itemId: string, body: string): { library: Library; newlyChecked: number[]; keptDone: boolean; movedToNote: boolean } {
+    const item = LibraryLookup.findItem(library, itemId);
+    if (!item) throw new EditRefusedError('이 자료를 찾지 못했어요. 다른 창에서 방출했을 수 있어요.');
+    const isTodo = item.branch === 'todo';
+    const content = ItemFile.read(body, isTodo);
+    if (!content.title) throw new EditRefusedError('첫 줄에 "# 제목"이 있어야 해요.');
+    const { tasks, newlyChecked, keptDone, addedCount } = isTodo ? ItemFile.matchTasks(item.tasks, content.taskLines) : { tasks: item.tasks, newlyChecked: [], keptDone: false, addedCount: 0 };
+    if (isTodo && !tasks.length) throw new EditRefusedError('할 일이 하나는 있어야 해요. 필요 없으면 방출해 주세요.');
+    // 꽂힌 책은 "다 해낸 자료"라서, 할 일을 더하면 다 해냄 도장이 거듭 찍히거나 꽂힌 채 할 일이 남음
+    if (item.where === 'shelf' && (addedCount || newlyChecked.length)) throw new EditRefusedError('서가에 꽂힌 책에는 할 일을 더할 수 없어요. 새 할 일은 맡기기로 주세요.');
+    const titleEdited = content.title !== item.title;
+    const titleWasAutomatic = item.type === 'memo' && isTodo && item.title === ItemClassifier.memoTitleFor(item.tasks);
+    const title = (!titleEdited && titleWasAutomatic ? ItemClassifier.memoTitleFor(tasks) : content.title).slice(0, 80);
+    const updated: Item = { ...item, title, tasks, summary: content.summary, note: content.note, ...(titleEdited && item.unreadable ? { unreadable: false } : {}) };
+    return { library: this.renameWikiLinks(this.replaceItem(library, updated), item, title), newlyChecked, keptDone, movedToNote: content.movedToNote };
+  }
+
+  /** 위키의 [[옛 이름]] → [[새 이름]]. 옛 이름이 같은 다른 자료가 있으면 누구 것인지 몰라 그대로 둠 */
+  private renameWikiLinks(library: Library, before: Item, newTitle: string): Library {
+    const [oldLink, newLink] = [before.title, newTitle].map((title) => `[[${MarkdownExporter.safeFileName(title)}]]`);
+    const isShared = library.items.some((other) => other.id !== before.id && `[[${MarkdownExporter.safeFileName(other.title)}]]` === oldLink);
+    if (oldLink === newLink || isShared) return library;
+    return library.shelves
+      .filter((shelf) => shelf.wiki.includes(oldLink))
+      .reduce((current, shelf) => this.replaceShelf(current, { ...shelf, wiki: shelf.wiki.replaceAll(oldLink, () => newLink) }), library);
+  }
+
   /** "언제 할까요?" 정하기. 빈 값이면 지움. 고른 때를 날짜(dueOn)로 바꿔 두면 그날부터 오늘 추천 맨 앞에 올라옴 */
   setWhenToDoTask(library: Library, itemId: string, taskIndex: number, when: string): Library {
     const item = LibraryLookup.findItem(library, itemId);
@@ -145,9 +180,11 @@ export class LibraryEditor {
     const shelf = LibraryLookup.findShelf(library, shelfId);
     const item = LibraryLookup.findItem(library, itemId);
     if (!shelf || !item) return library;
-    const existingWiki = shelf.wiki.trim() ? shelf.wiki.trimEnd() + '\n\n' : `# ${shelf.name}\n\n`;
-    const withItemMarked = this.replaceItem(library, { ...item, inWiki: true });
-    return this.replaceShelf(withItemMarked, { ...shelf, wiki: existingWiki + wikiSection });
+    return this.replaceShelf(this.replaceItem(library, { ...item, inWiki: true }), { ...shelf, wiki: LibraryEditor.wikiWith(shelf, wikiSection) });
+  }
+
+  private static wikiWith(shelf: Shelf, section: string): string {
+    return (shelf.wiki.trim() ? shelf.wiki.trimEnd() + '\n\n' : `# ${shelf.name}\n\n`) + section;
   }
 
   /** 위키를 사용자가 직접 고침 */
@@ -186,6 +223,27 @@ export class LibraryEditor {
     if (stored) return this.replaceItem(library, { ...item, storedAt: this.clock.today() });
     const { storedAt: _wasStoredOn, ...backOnShelf } = item;
     return this.replaceItem(library, backOnShelf);
+  }
+
+  /**
+   * 서가에 꽂힌 책을 다른 서가로 옮깁니다 (12/24 기획자 결정).
+   * - 도장은 원래 서가에 그대로: 옮기면 원래 서가의 LV이 내려가고, 새로 찍으면 옮기기만 해도 LV이 오르므로.
+   * - 위키에 적은 그 책의 글은 새 서가 위키 끝으로 함께 옮김. 떼어 낼 글을 찾지 못하면 "위키에 있음"을 풀어 다시 기록할 수 있게 함.
+   */
+  moveShelvedBook(library: Library, itemId: string, toShelfId: string): { library: Library; movedWiki: boolean } {
+    const item = LibraryLookup.findItem(library, itemId);
+    const to = LibraryLookup.findShelf(library, toShelfId);
+    if (!item || item.where !== 'shelf' || !to || to.stored || item.shelfId === to.id) return { library, movedWiki: false };
+    const from = LibraryLookup.findShelf(library, item.shelfId);
+    // 같은 이름의 책이 그 서가 위키에 또 있으면 누구 글인지 알 수 없어 떼지 않음
+    const nameIsShared = library.items.some((other) => other.id !== item.id && other.shelfId === item.shelfId && other.inWiki && ShelfWiki.linkNameOf(other) === ShelfWiki.linkNameOf(item));
+    const { rest, taken } = from && item.inWiki && !nameIsShared ? ShelfWiki.takeOut(from.wiki, item) : { rest: '', taken: '' };
+    let moved = this.replaceItem(library, { ...item, shelfId: to.id, inWiki: !!taken });
+    if (from && taken) {
+      moved = this.replaceShelf(moved, { ...from, wiki: rest });
+      moved = this.replaceShelf(moved, { ...to, wiki: LibraryEditor.wikiWith(to, taken) });
+    }
+    return { library: moved, movedWiki: !!taken };
   }
 
   /** 창고에 보관하기 / 다시 배치하기. 도장 · 단계 · 책은 그대로 (다시 배치할 빈 방이 있는지는 ShelfRooms가 봄) */
