@@ -45,12 +45,46 @@ export interface Shelf {
   createdAt: Day;
   /** 서가 위키 (소냐 폴더의 _위키.md 내용) */
   wiki: string;
-  /**
-   * 이 서가만의 짐작 낱말. 있으면 종류의 낱말 대신 씁니다.
-   * 다음 단계 "서가 성격 개인화"(12/23 기획자 결정, docs/grip T10)를 위한 자리로, 아직 화면에서 고치지는 않습니다.
-   */
+  /** 이 서가만의 짐작 낱말. 있으면 종류의 낱말 대신 씁니다 (서가 설정에서 고치거나, 사서가 물어보고 배움) */
   hintWords?: string[];
+  /** 서가 한 줄 소개 (12/24): "주말 캠핑 준비"처럼. AI 도움이 켜져 있으면 사서가 꽂을 곳을 정할 때 함께 봄 */
+  intro?: string;
+  /** 고른 방 테마 (12/24). 없으면 서가 종류의 테마. 바꿔도 도장 · LV · 책은 그대로 */
+  theme?: ShelfThemeChoice;
+  /** AI와 만든 이 서가만의 테마. 다른 테마로 바꿔도 남겨 두어 다시 고를 수 있고, 키를 지워도 그대로 보임 */
+  madeTheme?: CustomTheme;
   updatedAt: Timestamp;
+}
+
+/** 방의 색 조합: 기본 · 밝게 · 밤 (벽과 바닥 색만 바뀌고 소품은 같음) */
+export type ThemePalette = 'basic' | 'bright' | 'night';
+
+export interface ShelfThemeChoice {
+  /** ui/ShelfThemes의 테마 키. 'made'면 이 서가의 madeTheme */
+  id: string;
+  palette?: ThemePalette;
+}
+
+/** AI와 만든 테마: 그림이 아니라 색과 "이미 있는 소품 이름"만 (ThemeDesign이 검사한 것) */
+export interface CustomTheme {
+  label: string;
+  wall: string;
+  wallTrim: string;
+  floorA: string;
+  floorB: string;
+  floorPattern: 'planks' | 'tiles' | 'carpet';
+  wallProps: string[];
+  floorProps: string[];
+}
+
+/** 사서의 새 서가 제안에 사용자가 답한 기록 (12/24, ShelfSuggester). 같은 것을 자꾸 묻지 않으려고 */
+export interface ShelfAsks {
+  /** 마지막으로 제안한 날 (하루 한 번) */
+  lastAskedOn?: Day;
+  /** 거절한 주제와 그때의 책들. until이 있으면 "나중에"(그날부터 다시 물음), 없으면 "만들지 않을래요" */
+  declined: { topic: string; itemIds: string[]; until?: Day }[];
+  /** 배우지 않기로 한 낱말 */
+  declinedWords?: string[];
 }
 
 export interface Task {
@@ -160,6 +194,10 @@ export interface Library {
   newsWeekday?: number;
   /** 마지막으로 읽은 도서관 소식의 주 (그 주가 시작한 날). 같은 주에는 사서가 다시 알리지 않음 */
   newsReadForWeekOf?: Day;
+  /** 사서의 제안으로 늘린 방 수 (12/24). 한 번 늘면 줄지 않음 */
+  extraRooms?: number;
+  /** 새 서가 제안에 답한 기록 (12/24) */
+  shelfAsks?: ShelfAsks;
 }
 
 /** 지금 시각 · 오늘 날짜를 알려 주는 것. 시험에서는 고정된 시계를 넣습니다 */

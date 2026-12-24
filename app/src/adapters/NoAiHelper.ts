@@ -15,6 +15,12 @@ export class NoAiHelper implements AiHelper {
   summarize(): Promise<never> {
     return Promise.reject(new AiHelperError('no-key'));
   }
+  groupTopics(): Promise<never> {
+    return Promise.reject(new AiHelperError('no-key'));
+  }
+  designTheme(): Promise<never> {
+    return Promise.reject(new AiHelperError('no-key'));
+  }
   pickOne(): Promise<never> {
     return Promise.reject(new AiHelperError('no-key'));
   }

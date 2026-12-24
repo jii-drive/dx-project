@@ -69,6 +69,10 @@ export class MapLayout {
   /** 왼쪽 칸과 서가 사이의 세로 복도 가운데 x */
   static readonly leftCorridorX = MapLayout.margin + MapLayout.coreWidth + 8;
   static readonly shelfLeft = MapLayout.margin + MapLayout.coreWidth + 16;
+  /** 한 줄에 놓는 서가 수의 한계 (12/24: 방이 8칸까지 늘어나므로). 넘으면 방이 이름표도 못 담게 좁아짐 */
+  static readonly maxRoomsPerRow = 4;
+  /** 방의 가장 좁은 폭: 테마의 첫 소품(책상)이 들어가는 폭. 넓은 서가가 옆에 있어도 이보다 좁아지지 않음 */
+  static readonly minRoomWidth = 66;
   static readonly plusSize = 22;
   static readonly plusGap = 6;
   /** 서가 영역 오른쪽 끝 ("+" 띠와 오른쪽 세로 복도를 뺀 자리) */
@@ -151,8 +155,11 @@ export class MapLayout {
     let best = 1;
     let bestDiff = Infinity;
     let running = 0;
+    // 한 줄이 maxRoomsPerRow를 넘지 않는 곳에서만 나눔 (기기 합치기로 더 많아졌으면 되는 만큼 고르게)
+    const mostInRow = Math.max(MapLayout.maxRoomsPerRow, Math.ceil(weights.length / 2));
     for (let i = 1; i < weights.length; i++) {
       running += weights[i - 1];
+      if (i > mostInRow || weights.length - i > mostInRow) continue;
       const diff = Math.abs(total - 2 * running);
       if (diff < bestDiff - 1e-9) {
         best = i;
@@ -164,11 +171,23 @@ export class MapLayout {
 
   /** 한 줄의 폭을 무게만큼 나눠 방을 놓음 (반올림 오차는 마지막 방이 받음) */
   private fillRow(rooms: Map<string, Rect>, row: RoomRequest[], y: number) {
-    const total = row.reduce((sum, r) => sum + r.weight, 0);
     const usable = this.shelfRight - MapLayout.shelfLeft - MapLayout.gap * (row.length - 1);
+    // 무게대로 나누면 너무 좁아지는 방은 가장 좁은 폭을 먼저 주고, 남은 폭을 나머지가 무게만큼 나눔
+    const narrowest = Math.min(MapLayout.minRoomWidth, Math.floor(usable / row.length));
+    const narrow = new Set<string>();
+    let total = 0;
+    let shared = usable;
+    for (let changed = true; changed; ) {
+      const others = row.filter((r) => !narrow.has(r.id));
+      total = others.reduce((sum, r) => sum + r.weight, 0);
+      shared = usable - narrowest * narrow.size;
+      const tooNarrow = others.filter((r) => (shared * r.weight) / total < narrowest);
+      changed = tooNarrow.length > 0;
+      for (const r of tooNarrow) narrow.add(r.id);
+    }
     let x = MapLayout.shelfLeft;
     row.forEach((request, i) => {
-      const w = i === row.length - 1 ? this.shelfRight - x : Math.round((usable * request.weight) / total);
+      const w = i === row.length - 1 ? this.shelfRight - x : narrow.has(request.id) ? narrowest : Math.round((shared * request.weight) / total);
       rooms.set(request.id, { x, y, w, h: this.rowHeight });
       x += w + MapLayout.gap;
     });

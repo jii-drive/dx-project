@@ -152,7 +152,9 @@ body { margin: 0; background: var(--bg); color: var(--lite); font: var(--t-body)
    왼쪽 칸 방(폴더 · 로비 · 새로운 도서)은 한 단계 작게. 누르기는 지도가 받도록 pointer-events 없음 */
 .maplabel { position: absolute; transform: translate(-50%, -50%); pointer-events: none; white-space: nowrap; display: inline-flex; align-items: baseline; gap: 6px;
   border: 2px solid #120c08; background: var(--paper); color: var(--ink); font: var(--t-cap)/1.2 var(--ui); padding: 3px 7px; box-shadow: 2px 2px 0 rgba(18, 12, 8, .55); }
-.maplabel { overflow: hidden; }
+/* 방이 좁으면(12/24, 방 8칸까지) LV을 둘째 줄로 내리고, 그래도 긴 이름은 말줄임 */
+.maplabel { overflow: hidden; width: max-content; flex-wrap: wrap; justify-content: center; row-gap: 1px; }
+.maplabel span { max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
 .maplabel small { font: 10px/1 Silkscreen, Galmuri11, monospace; letter-spacing: .02em; opacity: .75; }
 .maplabel.ml-shelfDark { background: rgba(18, 12, 8, .85); color: var(--dim); border-color: #3d332a; }
 .maplabel.ml-librarian, .maplabel.ml-newBooks { background: var(--acc); }
@@ -242,3 +244,16 @@ body { margin: 0; background: var(--bg); color: var(--lite); font: var(--t-body)
 .linkish { background: none; border: 0; padding: 0; font: inherit; color: var(--ink); text-decoration: underline; cursor: pointer; }
 .side .newslink { background: none; border: 0; padding: 0; font: inherit; color: #f0a35e; text-decoration: underline; cursor: pointer; }
 .set-row { display: flex; align-items: center; gap: 10px; }
+
+/* ── 서가 테마 고르기 · 새 서가 들이기 (12/24) ── */
+.themes { display: grid; grid-template-columns: repeat(auto-fill, minmax(132px, 1fr)); gap: 8px; margin-bottom: 8px; }
+.themecard { display: grid; gap: 4px; padding: 6px; border: 2px solid var(--ink); background: #fff; color: var(--ink); font: var(--t-cap) var(--ui); cursor: pointer; text-align: center; }
+.themecard[aria-pressed='true'] { background: var(--acc-soft); outline: 3px solid var(--pri); outline-offset: -1px; }
+.themepic { display: block; width: 100%; height: auto; image-rendering: pixelated; }
+.themebig { display: grid; justify-items: center; gap: 4px; margin-bottom: 10px; font-size: var(--t-cap); color: var(--sub); }
+.themebig .themepic { width: 420px; max-width: 100%; }
+.picklist { display: grid; gap: 6px; margin: 6px 0 10px; }
+.picklist label { display: flex; gap: 8px; align-items: center; cursor: pointer; }
+.field .inline { display: flex; gap: 8px; }
+.field .inline input { flex: 1; min-width: 0; }
+.field .inline .btn { white-space: nowrap; }

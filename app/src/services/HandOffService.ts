@@ -15,7 +15,8 @@ export type HandOffOutcome =
   | { kind: 'alreadyHandedOff'; existingItem: Item }
   /** 꽂을 곳 서가가 창고에 있음 → 사용자에게 다시 배치할지 물은 뒤 placeInNewBooks()로 마무리 */
   | { kind: 'shelfIsInStorage'; analysis: ItemAnalysis; storedShelfName: string; aiNote: AiNote; aiError?: AiHelperError }
-  | { kind: 'placed'; library: Library; item: Item; aiNote: AiNote; aiError?: AiHelperError };
+  /** shelfCandidates: 낱말이 똑같이 맞은 서가가 여럿이면 사용자에게 고르게 함 (12/24) */
+  | { kind: 'placed'; library: Library; item: Item; aiNote: AiNote; aiError?: AiHelperError; shelfCandidates?: string[] };
 
 /** "할 일로 구분해 줘 / 지식으로 정리해 줘"를 고른 결과 */
 export interface BranchChoiceResult {
@@ -132,7 +133,7 @@ export class HandOffService {
     const targetShelf = LibraryLookup.findShelf(library, analysis.shelfId);
     if (targetShelf?.stored) return { kind: 'shelfIsInStorage', analysis, storedShelfName: targetShelf.name, aiNote, aiError };
     const placed = this.placeInNewBooks(library, analysis, aiNote, false);
-    return { kind: 'placed', library: placed.library, item: placed.item, aiNote, aiError };
+    return { kind: 'placed', library: placed.library, item: placed.item, aiNote, aiError, shelfCandidates: analysis.shelfCandidates };
   }
 
   /**

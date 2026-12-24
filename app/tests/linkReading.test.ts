@@ -21,6 +21,8 @@ class FakePageReader implements PageReader {
  * 사용자가 갈래를 고르면(chosenBranch) 그 갈래로 할 일 · 요약을 채웁니다. 받은 재료를 기록합니다.
  */
 class ScriptedLibrarian implements AiHelper {
+  groupTopics = () => Promise.resolve([]);
+  designTheme = () => Promise.resolve({});
   readonly isEnabled = true;
   readonly contexts: LinkContext[] = [];
   checkConnection = async () => undefined;

@@ -105,3 +105,31 @@ describe('OpenAiHelper', () => {
     expect(JSON.parse(sent[0].body.messages[1].content).page).toEqual(page);
   });
 });
+
+describe('서가 미정 책 묶기 · 테마 만들기 (12/24)', () => {
+  const themes = [{ key: 'trip', label: '여행사' }, { key: 'study', label: '독서실' }];
+  const books = ['차박 준비물', '텐트 고르기', '캠핑 요리'].map((title, i) => ({ id: `b${i}`, title, summary: ['하나', '둘', '셋'] }));
+
+  it('제목과 요약 두 줄만 보내고, 책 번호를 id로 바꾼다', async () => {
+    const { sent, fetchFn } = fakeOpenAi({ content: { groups: [{ name: '캠핑', intro: '주말 캠핑', hintWords: ['캠핑', '텐트', 'x'], theme: '없는 테마', books: [0, 1, 2, 9] }, { name: '', books: [] }, null] } });
+    const helper = new OpenAiHelper(new MemoryAiKeyStore('sk-test'), settings, fetchFn);
+    const groups = await helper.groupTopics(books, shelves, themes, 3);
+    expect(groups).toEqual([{ topic: { key: 'ai:캠핑 서가', name: '캠핑 서가', kind: 'custom', theme: 'study', hintWords: ['캠핑', '텐트'], intro: '주말 캠핑' }, itemIds: ['b0', 'b1', 'b2'] }]);
+    const payload = JSON.parse(sent[0].body.messages[1].content);
+    expect(payload.books[0]).toEqual({ n: 0, title: '차박 준비물', summary: ['하나', '둘'] });
+  });
+
+  it('답에 묶음 목록이 없으면 bad-answer', async () => {
+    const helper = new OpenAiHelper(new MemoryAiKeyStore('sk-test'), settings, fakeOpenAi({ content: { ok: true } }).fetchFn);
+    await expect(helper.groupTopics(books, shelves, themes, 3)).rejects.toMatchObject({ code: 'bad-answer' });
+  });
+
+  it('테마 만들기는 분위기 · 서가 이름 · 소품 이름만 보내고, 소개를 적은 서가는 링크 읽기에 함께 알린다', async () => {
+    const { sent, fetchFn } = fakeOpenAi({ content: { title: '제목', branch: 'know', shelf: null } });
+    const helper = new OpenAiHelper(new MemoryAiKeyStore('sk-test'), settings, fetchFn);
+    await helper.designTheme('비 오는 캠핑장', '캠핑 서가', { wall: ['액자'], floor: ['화분'] });
+    expect(JSON.parse(sent[0].body.messages[1].content)).toEqual({ wish: '비 오는 캠핑장', shelf: '캠핑 서가', wallProps: ['액자'], floorProps: ['화분'] });
+    await helper.analyzeLink('https://ex.com/a', [{ ...shelves[0], intro: '봄 이직 준비' }, shelves[1]]);
+    expect(JSON.parse(sent[1].body.messages[1].content).shelfNotes).toEqual([{ name: '커리어 서가', intro: '봄 이직 준비' }]);
+  });
+});

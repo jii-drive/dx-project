@@ -1,4 +1,5 @@
 import type { Rect } from './MapLayout';
+import { TOPIC_THEMES } from './TopicThemes';
 
 /**
  * 서가 테마 (V2, 12/23 기획자 결정). 서가 종류마다 방의 모습이 다릅니다.
@@ -12,7 +13,8 @@ import type { Rect } from './MapLayout';
  * - 어느 테마든 왼쪽 벽에 책장 하나는 늘 둡니다. 서가에 꽂힌 책 수가 보여야 "자료가 내 것이 됐다"가 남아서.
  *
  * 그림은 이 파일 안에서 직접 칠하는 픽셀 그림입니다 (외부 그림 파일을 쓰지 않음).
- * 새 테마를 더하려면 ShelfTheme 하나를 만들어 SHELF_THEMES에 서가 종류 이름으로 넣으면 됩니다.
+ * 새 테마를 더하려면 ShelfTheme 하나를 만들어 SHELF_THEMES에 넣으면 됩니다. 서가 종류 이름이면 그 종류의 기본 테마가 되고,
+ * 다른 이름이면(주방 · 온실 …, TopicThemes) 서가 설정에서 고르는 테마가 됩니다 (ThemeOfShelf).
  */
 
 export type Fill = (x: number, y: number, w: number, h: number, color: string) => void;
@@ -507,6 +509,8 @@ export const SHELF_THEMES: Record<string, ShelfTheme> = {
     wallProps: [goldFrame(true, '#7fa8c8', '#6b8f5e'), goldFrame(false, '#c97b5b', '#8a5a3b'), goldFrame(true, '#e8c98a', '#7aa63a'), goldFrame(false, '#5a6a8a', '#3a4a5a')],
     floorProps: [galleryBench, statue, plantPot, easel, bust, displayTable, statue, plantPot],
   },
+  // 주제 테마 넷 (12/24): 서가 종류에 붙지 않고 서가마다 고름
+  ...TOPIC_THEMES,
 };
 
 /** 방에 실제로 놓인 소품 하나 (어느 줄의 몇 번째인지와 지도 위 자리) */

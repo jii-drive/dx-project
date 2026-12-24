@@ -1,5 +1,7 @@
 import type { ItemAnalysis } from '../domain/ItemClassifier';
 import type { Branch, Shelf } from '../domain/model';
+import type { TopicGroup } from '../domain/ShelfSuggester';
+import type { PropCatalog } from '../domain/ThemeDesign';
 import type { PageInfo } from './PageReader';
 
 /** 링크를 읽을 때 사서에게 함께 주는 것 (12/23, src/ai/link-reading-skill.md 2절) */
@@ -26,6 +28,13 @@ export interface MemoContext {
   today: string;
 }
 
+/** 주제로 묶을 책 한 권 */
+export interface BookToGroup {
+  id: string;
+  title: string;
+  summary: string[];
+}
+
 /**
  * AI 도움 경계. 키가 없으면 규칙(NoAiHelper처럼 isEnabled false), 키가 있으면 OpenAI(OpenAiHelper, 사용자 키로 브라우저에서 직접).
  * 다음에는 브라우저 안 모델 · 로컬 모델 · 서버가 대신 부르기로 갈아 끼울 수 있습니다.
@@ -41,6 +50,10 @@ export interface AiHelper {
   analyzeMemo(memo: string, shelves: Shelf[], context: MemoContext): Promise<ItemAnalysis>;
   /** 위키에 기록할 요약 3줄 */
   summarize(title: string, lines: string[]): Promise<string[]>;
+  /** 서가 미정 책을 주제로 묶기 (12/24, src/ai/shelf-topic-skill.md). 제목과 요약만 보냄. 묶이지 않으면 빈 목록 */
+  groupTopics(books: BookToGroup[], shelves: Shelf[], themes: { key: string; label: string }[], atLeast: number): Promise<TopicGroup[]>;
+  /** 서가 테마 만들기 (12/24, src/ai/theme-design-skill.md). 답은 ThemeDesign.check로 다시 검사해야 함 */
+  designTheme(wish: string, shelfName: string, catalog: PropCatalog): Promise<Record<string, unknown>>;
   /** 사서에게 묻기: 후보 가운데 하나와 이유 */
   pickOne(question: string, candidates: { key: string; label: string }[]): Promise<{ key: string; why: string }>;
 }

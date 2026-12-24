@@ -5,7 +5,8 @@ import { LibraryLookup } from '../domain/LibraryLookup';
 import type { Library, Shelf } from '../domain/model';
 import type { ShelfRooms } from '../domain/ShelfRooms';
 import { MapLayout, type Layout, type Point, type Rect } from './MapLayout';
-import { SHELF_THEMES, ThemedRoomPainter, type PlacedProp, type Prop, type ShelfTheme } from './ShelfThemes';
+import { ThemeOfShelf } from './ThemeOfShelf';
+import { ThemedRoomPainter, type PlacedProp, type Prop, type ShelfTheme } from './ShelfThemes';
 
 export type { Point, Rect } from './MapLayout';
 
@@ -142,7 +143,7 @@ export class LibraryMap {
    */
   placedPropsOf(library: Library, shelfId: string): PlacedProp[] {
     const shelf = LibraryLookup.findShelf(library, shelfId);
-    const theme = shelf && SHELF_THEMES[shelf.kind];
+    const theme = shelf && ThemeOfShelf.resolve(shelf);
     const r = this.layout(library).rooms.get(shelfId);
     if (!shelf || !theme || !r) return [];
     const placed: PlacedProp[] = [];
@@ -157,7 +158,7 @@ export class LibraryMap {
    */
   addedPropsOf(library: Library, shelfId: string, fromLevel: number, toLevel: number): { prop: Prop; rect: Rect | null }[] {
     const shelf = LibraryLookup.findShelf(library, shelfId);
-    const theme = shelf && SHELF_THEMES[shelf.kind];
+    const theme = shelf && ThemeOfShelf.resolve(shelf);
     if (!theme) return [];
     const placed = this.placedPropsOf(library, shelfId);
     return ThemedRoomPainter.propsAddedBetween(theme, fromLevel, toLevel).map((added) => ({
@@ -221,7 +222,7 @@ export class LibraryMap {
     const level = this.growth.shelfLevelFor(stamps);
     const lit = this.growth.isShelfLit(library, shelf.id);
     const seed = [...shelf.id].reduce((sum, ch) => sum + ch.charCodeAt(0), 0);
-    const theme = SHELF_THEMES[shelf.kind];
+    const theme = ThemeOfShelf.resolve(shelf);
     if (theme) {
       // 테마 방 (V2): 벽 · 바닥 · 소품은 테마가, 책장 하나와 불 꺼짐은 모든 방이 같게
       const painter = new ThemedRoomPainter(p.fill);

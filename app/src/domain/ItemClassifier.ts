@@ -1,4 +1,5 @@
 import { SHELF_KINDS, TODO_HINT_WORDS, type ShelfKind } from '../config';
+import { HintWordMatcher } from './HintWordMatcher';
 import type { Branch, ItemType, ReadFrom, Shelf, Task } from './model';
 
 /** 사서가 자료를 읽고 낸 결과 (아직 도서관에 넣기 전) */
@@ -15,6 +16,8 @@ export interface ItemAnalysis {
   /** 링크 읽기 (12/23): 링크 종류 · 사서가 확신이 없어 물어볼지 · 어디까지 읽었나 · 사서가 든 이유 한 문장 */
   linkKind?: string;
   needsBranchChoice?: boolean;
+  /** 낱말이 똑같이 맞은 서가가 여럿이라 사용자에게 물어볼 후보 (12/24). 이때 shelfId는 null */
+  shelfCandidates?: string[];
   readFrom?: ReadFrom;
   why?: string;
   /** 메모 읽기 (12/23): 사서가 정리했을 때 사용자의 원문을 "내 메모"로 남겨 둠 (사서가 말을 다듬어도 원문은 잃지 않게) */
@@ -55,13 +58,27 @@ export class ItemClassifier {
     return /^(https?:\/\/)?[\w.-]+\.[a-z]{2,}(\/|$)/i.test(ItemClassifier.decodeSafely(text).trim());
   }
 
-  /** 서가 종류의 낱말로 꽂을 곳을 짐작합니다. 창고에 있는 서가도 후보 (다시 배치할지 물으려고) */
-  guessShelfFor(text: string, shelves: Shelf[]): string | null {
-    const lowerText = text.toLowerCase();
+  /**
+   * 낱말이 가장 많이 맞는 서가들 (12/24: 예전에는 먼저 만든 서가로 갔음). 비기면 여럿이고, 부르는 쪽이 사용자에게 묻습니다.
+   * 창고에 있는 서가도 후보이지만(다시 배치할지 물으려고), 지도에 나와 있는 서가와 비기면 지도에 있는 쪽을 봅니다.
+   */
+  guessShelves(text: string, shelves: Shelf[]): string[] {
     // 서가만의 낱말(개인화)이 있으면 그것을, 없으면 종류의 낱말을 봅니다
-    const hintWordsOf = (shelf: (typeof shelves)[number]) => shelf.hintWords ?? this.shelfKinds[shelf.kind]?.hintWords ?? [];
-    const matchingShelf = shelves.find((shelf) => hintWordsOf(shelf).some((word) => lowerText.includes(word.toLowerCase())));
-    return matchingShelf ? matchingShelf.id : null;
+    const best = HintWordMatcher.best(text, shelves.map((shelf) => ({ value: shelf, words: shelf.hintWords ?? this.shelfKinds[shelf.kind]?.hintWords ?? [] })));
+    const onMap = best.filter((shelf) => !shelf.stored);
+    return (onMap.length ? onMap : best).map((shelf) => shelf.id);
+  }
+
+  /** 꽂을 곳 하나를 짐작. 맞는 서가가 없거나 여럿이 비기면 null (서가 미정) */
+  guessShelfFor(text: string, shelves: Shelf[]): string | null {
+    const best = this.guessShelves(text, shelves);
+    return best.length === 1 ? best[0] : null;
+  }
+
+  /** 분석 결과에 넣을 꽂을 곳: 하나면 그 서가, 비기면 후보만 */
+  private shelfGuess(text: string, shelves: Shelf[]): Pick<ItemAnalysis, 'shelfId' | 'shelfCandidates'> {
+    const best = this.guessShelves(text, shelves);
+    return best.length > 1 ? { shelfId: null, shelfCandidates: best } : { shelfId: best[0] ?? null };
   }
 
   /**
@@ -96,7 +113,7 @@ export class ItemClassifier {
       src,
       via: host,
       branch: looksLikeTodo ? 'todo' : 'know',
-      shelfId: this.guessShelfFor(title, shelves),
+      ...this.shelfGuess(title, shelves),
       // 링크 하나에서 할 일 두 개를 만들어 둡니다 (사용자가 "할 일 고치기"로 바꿈)
       tasks: looksLikeTodo
         ? [{ text: '원본 보며 할 일 정리하기', done: false }, { text: `${title} 해 보기`, done: false }]
@@ -116,12 +133,12 @@ export class ItemClassifier {
     const isBulletedList = /^\s*([-*•]|\d+[.)]|\[ ?\])\s+/m.test(text);
     const endsLikeAnAction = lines.some((line) => /기$/.test(line));
     const branch: Branch = choices.branch ?? (this.hasTodoHint(text) || isBulletedList || endsLikeAnAction ? 'todo' : 'know');
-    const shelfId = choices.shelfId !== undefined ? choices.shelfId : this.guessShelfFor(text, shelves);
+    const place = choices.shelfId !== undefined ? { shelfId: choices.shelfId } : this.shelfGuess(text, shelves);
     if (branch === 'todo') {
       const tasks = lines.map((line) => ({ text: line, done: false }));
-      return { title: ItemClassifier.memoTitleFor(tasks), type: 'memo', branch, shelfId, tasks, summary: [] };
+      return { title: ItemClassifier.memoTitleFor(tasks), type: 'memo', branch, ...place, tasks, summary: [] };
     }
-    return { title: firstLine.slice(0, 40), type: 'memo', branch, shelfId, tasks: [], summary: lines.length > 1 ? lines.slice(1) : [firstLine] };
+    return { title: firstLine.slice(0, 40), type: 'memo', branch, ...place, tasks: [], summary: lines.length > 1 ? lines.slice(1) : [firstLine] };
   }
 
   /** 메모 할 일의 자동 제목: "첫 할 일 외 n개" (할 일을 고치면 LibraryEditor가 다시 만듦) */

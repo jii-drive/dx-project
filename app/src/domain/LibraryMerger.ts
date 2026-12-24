@@ -1,4 +1,4 @@
-import type { Item, Library, RemovedItem, Shelf, Stamp } from './model';
+import type { Item, Library, RemovedItem, Shelf, ShelfAsks, Stamp } from './model';
 
 /** 합친 결과와, 사서가 알려 줄 수 있는 요약 */
 export interface MergeResult {
@@ -71,6 +71,9 @@ export class LibraryMerger {
       ...(mine.newsReadForWeekOf || theirs.newsReadForWeekOf
         ? { newsReadForWeekOf: [mine.newsReadForWeekOf, theirs.newsReadForWeekOf].filter((d): d is string => !!d).sort().at(-1) }
         : {}),
+      // 늘린 방은 줄지 않음: 더 많이 늘린 쪽 (12/24)
+      ...(mine.extraRooms || theirs.extraRooms ? { extraRooms: Math.max(mine.extraRooms ?? 0, theirs.extraRooms ?? 0) } : {}),
+      ...(mine.shelfAsks || theirs.shelfAsks ? { shelfAsks: this.mergeShelfAsks(mine.shelfAsks, theirs.shelfAsks) } : {}),
       createdAt: [mine.createdAt, theirs.createdAt].sort()[0],
       lastBackupAt: [mine.lastBackupAt, theirs.lastBackupAt].filter((d): d is string => !!d).sort().at(-1) ?? null,
       shelves,
@@ -133,6 +136,28 @@ export class LibraryMerger {
       const shelving = item.where !== 'shelf' && shelvedCopy ? { where: 'shelf' as const, shelvedAt: shelvedCopy.shelvedAt } : {};
       return { ...item, tasks, ...shelving };
     });
+  }
+
+  /** 새 서가 제안에 답한 기록: 양쪽에서 거절한 것을 모두 남겨, 한 기기에서 거절한 것을 다른 기기가 다시 묻지 않게 (12/24) */
+  private mergeShelfAsks(mine?: ShelfAsks, theirs?: ShelfAsks): ShelfAsks {
+    const byTopic = new Map<string, ShelfAsks['declined'][number]>();
+    for (const record of [...(mine?.declined ?? []), ...(theirs?.declined ?? [])]) {
+      const known = byTopic.get(record.topic);
+      if (!known) {
+        byTopic.set(record.topic, record);
+        continue;
+      }
+      // "만들지 않을래요"(until 없음)가 "나중에"보다 앞서고, 둘 다 나중에면 더 늦은 날
+      const until = known.until && record.until ? [known.until, record.until].sort()[1] : undefined;
+      byTopic.set(record.topic, { topic: record.topic, itemIds: [...new Set([...known.itemIds, ...record.itemIds])].sort(), ...(until ? { until } : {}) });
+    }
+    const lastAskedOn = [mine?.lastAskedOn, theirs?.lastAskedOn].filter((d): d is string => !!d).sort().at(-1);
+    const declinedWords = [...new Set([...(mine?.declinedWords ?? []), ...(theirs?.declinedWords ?? [])])].sort();
+    return {
+      declined: [...byTopic.values()].sort((a, b) => a.topic.localeCompare(b.topic)),
+      ...(lastAskedOn ? { lastAskedOn } : {}),
+      ...(declinedWords.length ? { declinedWords } : {}),
+    };
   }
 
   /** 지운 기록: 같은 자료면 더 늦게 지운 시각을 남김 */

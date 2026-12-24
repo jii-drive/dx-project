@@ -8,7 +8,7 @@ import type { GrowthResult } from '../domain/GrowthKeeper';
 import { EditRefusedError } from '../domain/LibraryEditor';
 import { LibraryLookup } from '../domain/LibraryLookup';
 import { WhenToDo } from '../domain/WhenToDo';
-import type { Item, Library } from '../domain/model';
+import type { Item, Library, Shelf } from '../domain/model';
 import type { AiNote, HandOffOutcome } from '../services/HandOffService';
 import { AccountButton, AccountWindow, useSyncStatus } from './AccountWindow';
 import { LibrarySidebar, type SidebarHandlers } from './LibrarySidebar';
@@ -29,6 +29,9 @@ import { LibraryMap, type WalkTarget } from './LibraryMap';
 import { MapLayout } from './MapLayout';
 import { SoniaPortrait } from './SoniaPortrait';
 import { NewBooks } from './NewBooks';
+import { NewShelfWindow } from './NewShelfWindow';
+import type { ShelfSuggestion, SuggestionAnswer } from '../domain/ShelfSuggester';
+import { SHELF_THEMES } from './ShelfThemes';
 import { RecCard, type RecHandlers } from './RecCard';
 import { ShelfWindow, StorageWindow, type ShelfHandlers, type ShelfTab } from './ShelfWindow';
 import { useSonia } from './SoniaContext';
@@ -44,6 +47,7 @@ type OpenWindow =
   | { kind: 'levelUp'; shelfName: string; change: ShelfLevelUp; addedProps: AddedPropView[]; stampsToNextProp: number; returnTo: OpenWindow | null }
   | { kind: 'shelf'; shelfId: string; tab?: ShelfTab; focusItemId?: string }
   | { kind: 'storage'; fromEmptyRoom?: boolean }
+  | { kind: 'newShelf'; suggestion: Extract<ShelfSuggestion, { kind: 'newShelf' }> }
   | { kind: 'folder' }
   | { kind: 'confirmImport'; importedLibrary: Library }
   | { kind: 'account' }
@@ -305,16 +309,16 @@ export function Home({ library, saveLibrary }: { library: Library; saveLibrary: 
   };
 
   /** 사서가 책을 들고 새로운 도서 방으로 가서 꽂은 뒤, 어떻게 읽었는지 말함 */
-  const tellWhatLibrarianRead = async (updated: Library, item: Item, note: AiNote) => {
+  const tellWhatLibrarianRead = async (updated: Library, item: Item, note: AiNote, shelfCandidates?: string[]) => {
     await walkTo({ kind: 'newBooks' }, { carrying: true }, updated);
     walker.setPose({});
     sparkleAt({ kind: 'newBooks' }, updated);
     comeBackToDeskSoon();
-    sayWhatLibrarianRead(updated, item, note);
+    sayWhatLibrarianRead(updated, item, note, shelfCandidates);
   };
 
   /** 맡긴 자료를 사서가 어떻게 읽었는지 알려 줌 (① 서가 ② 갈래 ③ 할 일 수) */
-  const sayWhatLibrarianRead = (updated: Library, item: Item, note: AiNote) => {
+  const sayWhatLibrarianRead = (updated: Library, item: Item, note: AiNote, shelfCandidates: string[] = []) => {
     // 링크 읽기 (12/23): 할 일인지 지식인지 확신이 없으면 한 번만 묻기
     if (item.branchCheck === 'ask')
       return setLibrarianSays({
@@ -328,12 +332,24 @@ export function Home({ library, saveLibrary }: { library: Library; saveLibrary: 
       });
     if (item.unreadable)
       return setLibrarianSays({ text: `어느 서가인지 모르겠어요. 서가 미정으로 새로운 도서에 둘게요.\n한 줄만 적어 주시면 다시 분류할게요.${aiNoteLine(note, item)}` });
+    // 낱말이 똑같이 맞은 서가가 여럿이면 한 번 묻기 (12/24)
+    if (shelfCandidates.length > 1)
+      return setLibrarianSays({
+        text: `읽어 봤어요! ${quoted(item.title)} 새로운 도서에 꽂았어요.\n그런데 어느 서가 책일까요?${aiNoteLine(note, item)}`,
+        choices: [
+          ...shelfCandidates.slice(0, 3).map((id) => ({ label: LibraryLookup.findShelf(updated, id)?.name ?? '', run: () => void bookHandlers.move(item.id, id) })),
+          { label: '나중에 정할게요' },
+        ],
+      });
+    // 이 책으로 같은 주제가 다 모였으면 바로 새 서가를 제안 (12/24)
+    const suggestion = item.shelfId || !sonia.suggester.mayAskToday(updated) ? null : sonia.suggester.suggest(updated);
+    if (suggestion?.itemIds.includes(item.id)) return void sayShelfSuggestion(updated, suggestion, `${quoted(item.title)} 새로운 도서에 꽂았어요.\n`);
     const howItWasRead = `읽어 봤어요! ① 서가: ${shelfTagOf(updated, item)} ② 갈래: ${branchNameOf(item)}${item.branch === 'todo' ? ` ③ 할 일 ${item.tasks.length}개로 나눴어요` : ''}`;
     const isRecommendedToday = updated.recommendations.picks.some((key) => DailyRecommender.itemIdOf(key) === item.id);
     const recommendationNote = isRecommendedToday ? (item.branch === 'todo' ? ' 첫 할 일은 오늘 추천에도 올려 뒀어요.' : ' 오늘 추천에도 올려 뒀어요.') : '';
     setLibrarianSays({
       text: `${howItWasRead}\n새로운 도서에 ${quoted(item.title)} 꽂았어요.${recommendationNote}${item.shelfId ? '' : '\n꽂을 서가를 못 정해 서가 미정으로 두었어요.'}${aiNoteLine(note, item)}`,
-      choices: [{ label: '펼쳐 보기', kind: 'pri', run: () => setOpenWindow({ kind: 'book', itemId: item.id }) }, { label: '계속하기' }],
+      choices: [{ label: '펼쳐 보기', kind: 'pri', run: () => setOpenWindow({ kind: 'book', itemId: item.id }) }, { label: '계속하기', run: () => void suggestShelfIfReady() }],
     });
   };
 
@@ -360,7 +376,7 @@ export function Home({ library, saveLibrary }: { library: Library; saveLibrary: 
         ],
       });
     }
-    if (await saveLibrary(outcome.library)) tellWhatLibrarianRead(outcome.library, outcome.item, outcome.aiNote);
+    if (await saveLibrary(outcome.library)) tellWhatLibrarianRead(outcome.library, outcome.item, outcome.aiNote, outcome.shelfCandidates);
   };
 
   /** 맡기기는 한 번에 하나씩 (앞의 책을 꽂는 동안 또 받으면 도서관이 엇갈릴 수 있어서) */
@@ -394,6 +410,7 @@ export function Home({ library, saveLibrary }: { library: Library; saveLibrary: 
         .join(' · ');
       setLibrarianSays({
         text: `옮기기 끝! 링크 ${result.addedItems.length}개를 새로운 도서에 꽂았어요.\n할 일 ${count((i) => i.branch === 'todo')}권 · 지식 ${count((i) => i.branch === 'know' && !i.unreadable)}권 · 서가 미정 ${count((i) => !i.shelfId)}권${count((i) => i.branchCheck === 'ask') ? `\n할 일인지 지식인지 헷갈리는 ${count((i) => i.branchCheck === 'ask')}권은 "확인 필요"를 붙여 두었어요. 펼쳐 보며 골라 주세요.` : ''}${skippedNote ? `\n(${skippedNote}는 건너뜀)` : ''}`,
+        choices: [{ label: '계속하기', run: () => void suggestShelfIfReady() }],
       });
     });
   };
@@ -458,16 +475,18 @@ export function Home({ library, saveLibrary }: { library: Library; saveLibrary: 
     else if (result.wasShelved) setLibrarianSays({ text: `${titleOnly}의 할 일을 모두 해냈어요!\n${shelf!.name}에 꽂고 다 해냄 도장까지 찍었어요.` });
     else setLibrarianSays({ text: `대출 카드에 도장을 찍었어요.\n${titleOnly}에 할 일 ${tasksLeft}개가 남았어요. 모두 해내면 ${shelf!.name}에 꽂을게요.` });
     // LEVEL UP 창을 닫으면 보던 창(자료 펼치기 · 새로운 도서)으로 돌아갑니다
-    if (levelUp && shelf)
-      setOpenWindow((current) => ({
-        kind: 'levelUp',
-        shelfName: shelf.name,
-        change: levelUp,
-        addedProps: libraryMap.addedPropsOf(updated, shelf.id, levelUp.fromLevel, levelUp.toLevel).map(({ prop, rect }) => ({ prop, placed: rect !== null })),
-        stampsToNextProp: growth.stampsToNextShelfLevel(growth.stampsOnShelf(updated, shelf.id).length),
-        returnTo: ((w) => (w?.kind === 'levelUp' ? w.returnTo : w))(showLevelUpOnMap ? windowBeforeLevelUp : current),
-      }));
+    if (levelUp && shelf) openLevelUpWindow(updated, shelf, levelUp, (current) => (showLevelUpOnMap ? windowBeforeLevelUp : current));
   };
+
+  const openLevelUpWindow = (updated: Library, shelf: Shelf, levelUp: ShelfLevelUp, returnTo: (current: OpenWindow | null) => OpenWindow | null) =>
+    setOpenWindow((current) => ({
+      kind: 'levelUp',
+      shelfName: shelf.name,
+      change: levelUp,
+      addedProps: libraryMap.addedPropsOf(updated, shelf.id, levelUp.fromLevel, levelUp.toLevel).map(({ prop, rect }) => ({ prop, placed: rect !== null })),
+      stampsToNextProp: growth.stampsToNextShelfLevel(growth.stampsOnShelf(updated, shelf.id).length),
+      returnTo: ((w) => (w?.kind === 'levelUp' ? w.returnTo : w))(returnTo(current)),
+    }));
 
   /**
    * LEVEL UP을 지도에서 먼저 보여 줌 (12/23, 약 1.5초). 창은 이 연출이 끝난 뒤 뜹니다.
@@ -590,12 +609,15 @@ export function Home({ library, saveLibrary }: { library: Library; saveLibrary: 
     bringBack: (itemId) => void bringBookBack(itemId),
     move: async (itemId, shelfId) => {
       // 서가 미정에서 서가를 정했으면 밀린 도장부터 (docs/grip T8)
-      const moved = editor.moveItemToShelf(library, itemId, shelfId);
+      // 사서의 말에 붙은 버튼으로도 부르므로 누를 때의 최신 도서관을 씀
+      const current = latestLibrary.current;
+      const moved = editor.moveItemToShelf(current, itemId, shelfId);
       const caughtUp = growth.catchUpStampsAfterShelfChosen(moved, itemId);
       if (caughtUp.newStamps.length || caughtUp.wasShelved) return celebrateGrowth(caughtUp, LibraryLookup.findItem(moved, itemId)!, 'shelfChosen');
       if (!(await saveLibrary(withFreshRecommendations(moved)))) return;
-      const shelf = LibraryLookup.findShelf(library, shelfId);
+      const shelf = LibraryLookup.findShelf(moved, shelfId);
       setToast(shelf ? `꽂을 곳을 ${withParticle(shelfTagFromName(shelf.name), '으로', '로')} 바꿨어요.` : '서가 미정으로 두었어요.');
+      if (shelf) askToLearnWord(moved, itemId, shelf);
     },
     editTasks: async (itemId, taskLines) => {
       try {
@@ -729,9 +751,9 @@ export function Home({ library, saveLibrary }: { library: Library; saveLibrary: 
       if (saved) setToast('위키를 저장했어요.');
       return saved;
     },
-    rename: async (shelfId, newName) => {
-      const saved = await saveLibrary(editor.renameShelf(library, shelfId, newName));
-      if (saved) setToast(`서가 이름을 ${withParticle(newName, '으로', '로')} 바꿨어요.`);
+    personalize: async (shelfId, changes) => {
+      const saved = await saveLibrary(editor.personalizeShelf(library, shelfId, changes));
+      if (saved) setToast(changes.theme ? '방 테마를 바꿨어요. 지도에서 확인해 보세요.' : '서가 설정을 저장했어요.');
       return saved;
     },
     store: (shelfId) => void storeShelf(shelfId),
@@ -811,6 +833,124 @@ export function Home({ library, saveLibrary }: { library: Library; saveLibrary: 
       ],
     });
   };
+
+  // ── 새 서가 제안 · 낱말 배우기 (12/24) ──────────────────────
+
+  /**
+   * 사서가 새 서가를 제안할 때인지 보고, 맞으면 말을 겁니다 (하루 한 번, ShelfSuggester).
+   * 규칙으로 묶이지 않는데 미정 책이 충분하고 AI 도움이 켜져 있으면 AI에게 묶어 달라고 합니다.
+   */
+  const suggestShelfIfReady = async () => {
+    const current = latestLibrary.current;
+    if (!sonia.suggester.mayAskToday(current)) return;
+    const byRules = sonia.suggester.suggest(current);
+    if (byRules) return sayShelfSuggestion(current, byRules);
+    if (!sonia.ai.isEnabled || !sonia.suggester.worthAskingAi(current)) return;
+    // 답이 없거나 실패해도 오늘은 다시 묻지 않게 먼저 남김 (사용자의 AI 요금을 아끼려고)
+    if (!(await saveLibrary(sonia.suggester.rememberAsked(current)))) return;
+    try {
+      const books = sonia.suggester.unassignedBooks(current).map(({ id, title, summary }) => ({ id, title, summary }));
+      const themes = Object.entries(SHELF_THEMES).map(([key, theme]) => ({ key, label: theme.label }));
+      const groups = await sonia.ai.groupTopics(books, current.shelves, themes, settings.booksBeforeSuggestingShelf);
+      const suggestion = sonia.suggester.suggest(latestLibrary.current, groups);
+      if (suggestion) await sayShelfSuggestion(latestLibrary.current, suggestion);
+    } catch {
+      // 제안은 덤이라, 실패하면 조용히 넘어감 (미정 책은 그대로 있음)
+    }
+  };
+
+  const sayShelfSuggestion = async (current: Library, suggestion: ShelfSuggestion, lead = '') => {
+    if (!(await saveLibrary(sonia.suggester.rememberAsked(current)))) return;
+    const titles = suggestion.itemIds.slice(0, 3).map((id) => `「${LibraryLookup.findItem(current, id)?.title}」`).join(' ');
+    const count = suggestion.itemIds.length;
+    const refuse = (how: 'later' | 'never') => async () => {
+      if (await saveLibrary(sonia.suggester.decline(latestLibrary.current, suggestion, how)))
+        setToast(how === 'later' ? `알겠어요. ${settings.daysToPostponeShelfSuggestion}일 뒤에 다시 여쭤볼게요.` : '알겠어요. 책은 서가 미정으로 그대로 둘게요.');
+    };
+    const later = { label: '나중에', run: refuse('later') };
+    if (suggestion.kind === 'useShelf')
+      return setLibrarianSays({
+        text: `${lead}서가 미정 책 ${count}권이 ${withParticle(suggestion.shelf.name, '과', '와')} 어울려요.\n${titles}\n꽂을 곳을 ${withParticle(suggestion.shelf.name, '으로', '로')} 정할까요?`,
+        choices: [{ label: '좋아요', kind: 'pri', run: () => void acceptSuggestion(suggestion, { itemIds: suggestion.itemIds }) }, later, { label: '그대로 둘래요', run: refuse('never') }],
+      });
+    const { room } = suggestion;
+    if (suggestion.kind === 'bringBack') {
+      const store = room.state === 'full' ? room.shelfToStore : undefined;
+      const place = room.state === 'grow' ? ' 방이 다 차서 한 칸 늘릴게요.' : store ? ` 방이 다 차서 ${withParticle(store.name, '을', '를')} 대신 창고에 보관할게요.` : '';
+      return setLibrarianSays({
+        text: `${lead}창고에 있는 ${withParticle(suggestion.shelf.name, '과', '와')} 어울리는 책이 ${count}권 모였어요.\n${titles}\n${withParticle(suggestion.shelf.name, '을', '를')} 다시 배치할까요?${place}`,
+        choices: [
+          { label: '다시 배치하기', kind: 'pri', run: () => void acceptSuggestion(suggestion, { itemIds: suggestion.itemIds, storeShelfId: store?.id }) },
+          later,
+          { label: '그대로 둘래요', run: refuse('never') },
+        ],
+      });
+    }
+    const place = room.state === 'empty' ? '' : room.state === 'grow' ? ' 방이 다 차서 한 칸 늘려야 해요.' : ' 방이 모두 차서 서가 하나를 창고에 보관해야 해요.';
+    setLibrarianSays({
+      text: `${lead}비슷한 책이 ${count}권 모였어요.\n${titles}\n${withParticle(suggestion.topic.name, '을', '를')} 새로 들일까요?${place}`,
+      choices: [{ label: '살펴보기', kind: 'pri', run: () => setOpenWindow({ kind: 'newShelf', suggestion }) }, later, { label: '만들지 않을래요', run: refuse('never') }],
+    });
+  };
+
+  /** 제안을 받아들임: 서가를 들이고(필요하면 방을 늘리거나 창고에 보관) 책의 꽂을 곳을 정함 */
+  const acceptSuggestion = async (suggestion: ShelfSuggestion, answer: SuggestionAnswer) => {
+    let accepted: ReturnType<typeof sonia.suggester.accept>;
+    try {
+      accepted = sonia.suggester.accept(latestLibrary.current, suggestion, answer);
+    } catch (error) {
+      if (error instanceof EditRefusedError) return setLibrarianSays({ text: error.message });
+      throw error;
+    }
+    const updated = withFreshRecommendations(accepted.library);
+    if (!(await saveLibrary(updated))) return;
+    setOpenWindow(null);
+    const shelf = LibraryLookup.findShelf(updated, accepted.shelfId)!;
+    const target: WalkTarget = { kind: 'shelf', shelfId: shelf.id };
+    await walkTo(target, { carrying: true }, updated);
+    walker.setPose({});
+    sparkleAt(target, updated, true);
+    comeBackToDeskSoon();
+    const whatHappened = suggestion.kind === 'newShelf' ? `${withParticle(shelf.name, '을', '를')} 들였어요!` : suggestion.kind === 'bringBack' ? `${withParticle(shelf.name, '을', '를')} 다시 배치했어요!` : '꽂을 곳을 정했어요!';
+    setLibrarianSays({
+      text: `${whatHappened}${accepted.roomGrew ? ' 지도에 방이 한 칸 늘었어요.' : ''}\n책 ${accepted.movedCount}권은 해내거나 습득하면 ${shelf.name}에 꽂을게요.${accepted.newStampCount ? `\n서가가 정해지기 전에 해낸 일에도 도장 ${accepted.newStampCount}개를 찍었어요.` : ''}`,
+    });
+    if (accepted.shelfLevelUp) openLevelUpWindow(updated, shelf, accepted.shelfLevelUp, () => null);
+  };
+
+  /** 사서가 배우기: 사용자가 꽂을 곳을 직접 고르면, 다음에도 그 서가로 보낼 낱말을 물어봄 (고른 낱말만 기억) */
+  const askToLearnWord = (current: Library, itemId: string, shelf: Shelf) => {
+    const item = LibraryLookup.findItem(current, itemId)!;
+    // 이미 아는 낱말로 그 서가를 떠올릴 수 있었으면(비겨서 물은 때 등) 더 배우지 않음
+    if (sonia.classifier.guessShelves(item.title, current.shelves).includes(shelf.id)) return;
+    const words = sonia.learner.wordsToLearn(current, item, shelf.id);
+    if (!words.length) return;
+    const learn = async (word: string) => {
+      const now = latestLibrary.current;
+      const latestShelf = LibraryLookup.findShelf(now, shelf.id);
+      if (!latestShelf) return;
+      if (await saveLibrary(editor.personalizeShelf(now, shelf.id, { hintWords: [...sonia.learner.wordsOf(latestShelf), word] })))
+        setToast(`기억했어요. "${word}" 책은 ${withParticle(latestShelf.name, '으로', '로')} 보낼게요.`);
+    };
+    setLibrarianSays({
+      text: `${shelf.name} 책이군요! 다음에도 제가 알아볼 수 있게 낱말을 하나 기억해 둘까요?\n제목에 그 낱말이 있으면 ${withParticle(shelf.name, '으로', '로')} 보낼게요.`,
+      choices: [
+        ...words.map((word) => ({ label: `"${word}" 기억하기`, run: () => void learn(word) })),
+        { label: '괜찮아요', run: () => void saveLibrary(sonia.suggester.declineWords(latestLibrary.current, words)) },
+      ],
+    });
+  };
+
+  // 처음 열었을 때: 소식이 와 있거나 다른 창이 떠 있으면 쉬고, 아니면 새 서가를 제안할 때인지 봄
+  // (1.2초 뒤에는 지도 크기가 정해진 뒤이므로, 처음 그릴 때가 아니라 그때의 함수를 부름)
+  const suggestShelfNow = useRef(suggestShelfIfReady);
+  suggestShelfNow.current = suggestShelfIfReady;
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      if (!openWindowNow.current && !sonia.news.isNewsWaiting(latestLibrary.current)) void suggestShelfNow.current();
+    }, 1200);
+    return () => clearTimeout(timer);
+  }, []);
 
   /** 빈 방에 새 서가 들이기 (12/23 기획자 결정, docs/grip T6) */
   const addNewShelf = async (kind: string) => {
@@ -971,7 +1111,7 @@ export function Home({ library, saveLibrary }: { library: Library; saveLibrary: 
             {/* 이름표: 캔버스 글자 대신 화면 글자로 (서비스 글자 체계와 같은 크기 · 글꼴, 12/23) */}
             {libraryMap.labels(libraryOnMap).map((label) => (
               <span key={label.key} class={`maplabel ml-${label.tone}`} style={{ left: `${(label.x / mapWidth) * 100}%`, top: `${(label.y / mapHeight) * 100}%`, maxWidth: label.maxWidth ? `${(label.maxWidth / mapWidth) * 100}%` : undefined }}>
-                {label.name}
+                <span>{label.name}</span>
                 {label.detail && <small>{label.detail}</small>}
               </span>
             ))}
@@ -1055,6 +1195,9 @@ export function Home({ library, saveLibrary }: { library: Library; saveLibrary: 
       )}
       {openWindow?.kind === 'storage' && (
         <StorageWindow lib={library} offerNewShelf={!!openWindow.fromEmptyRoom} onPlace={bringShelfBack} onPlaceBook={bringBookBack} onOpenBook={(itemId) => setOpenWindow({ kind: 'book', itemId })} onAddShelf={addNewShelf} onClose={closeWindow} />
+      )}
+      {openWindow?.kind === 'newShelf' && (
+        <NewShelfWindow lib={library} suggestion={openWindow.suggestion} onAccept={(answer) => void acceptSuggestion(openWindow.suggestion, answer)} onClose={closeWindow} />
       )}
       {openWindow?.kind === 'confirmRelease' && (
         <ConfirmRelease title={LibraryLookup.findItem(library, openWindow.itemId)?.title ?? ''} onYes={() => releaseItem(openWindow.itemId)} onClose={closeWindow} />

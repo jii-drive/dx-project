@@ -3,11 +3,13 @@ import { BrowserAiKeyStore } from '../adapters/BrowserAiKeyStore';
 import { OpenAiHelper } from '../adapters/OpenAiHelper';
 import { createSupabaseConnection, SupabaseAccountGateway, SupabaseCloudLibraryStore, UnavailableAccountGateway } from '../adapters/SupabaseCloud';
 import { RandomIdGenerator, SystemClock } from '../adapters/SystemClock';
-import { SONIA_SETTINGS, type SoniaSettings } from '../config';
+import { SHELF_KINDS, SONIA_SETTINGS, type SoniaSettings } from '../config';
 import { BackupService } from '../domain/BackupService';
 import { DailyRecommender } from '../domain/DailyRecommender';
 import { GrowthKeeper } from '../domain/GrowthKeeper';
 import { ItemClassifier } from '../domain/ItemClassifier';
+import { HintWordLearner } from '../domain/HintWordLearner';
+import { ShelfSuggester } from '../domain/ShelfSuggester';
 import { ShelfRooms } from '../domain/ShelfRooms';
 import { LibraryEditor } from '../domain/LibraryEditor';
 import { LibraryFactory } from '../domain/LibraryFactory';
@@ -59,6 +61,10 @@ export class SoniaServices {
   readonly recommender: DailyRecommender;
   /** 도서관 소식 (일주일 요약, 12/23) */
   readonly news: LibraryNews;
+  /** 새 서가 제안 (12/24) */
+  readonly suggester: ShelfSuggester;
+  /** 사서가 낱말 배우기 (12/24) */
+  readonly learner: HintWordLearner;
   readonly exporter: MarkdownExporter;
   readonly backup: BackupService;
   readonly merger: LibraryMerger;
@@ -79,6 +85,8 @@ export class SoniaServices {
     this.growth = new GrowthKeeper(parts.clock, parts.ids, this.editor, this.settings);
     this.recommender = new DailyRecommender(parts.clock, this.settings);
     this.news = new LibraryNews(parts.clock, this.growth, this.settings);
+    this.suggester = new ShelfSuggester(parts.clock, this.classifier, this.shelfRooms, this.growth, this.news, this.editor, this.settings);
+    this.learner = new HintWordLearner(SHELF_KINDS);
     this.exporter = new MarkdownExporter();
     this.backup = new BackupService(parts.clock, this.exporter, this.settings);
     this.merger = new LibraryMerger();

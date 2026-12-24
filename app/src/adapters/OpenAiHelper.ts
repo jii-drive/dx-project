@@ -1,9 +1,13 @@
 import type { SoniaSettings } from '../config';
 import type { ItemAnalysis } from '../domain/ItemClassifier';
 import type { ReadFrom, Shelf, Task } from '../domain/model';
-import { AiHelperError, type AiHelper, type LinkContext, type MemoContext } from '../ports/AiHelper';
+import type { TopicGroup } from '../domain/ShelfSuggester';
+import type { PropCatalog } from '../domain/ThemeDesign';
+import { AiHelperError, type AiHelper, type BookToGroup, type LinkContext, type MemoContext } from '../ports/AiHelper';
 import linkReadingSkill from '../ai/link-reading-skill.md?raw';
 import memoReadingSkill from '../ai/memo-reading-skill.md?raw';
+import shelfTopicSkill from '../ai/shelf-topic-skill.md?raw';
+import themeDesignSkill from '../ai/theme-design-skill.md?raw';
 import type { AiKeyStore } from '../ports/AiKeyStore';
 
 /** fetch를 바꿔 끼울 수 있게 (시험에서는 가짜 응답) */
@@ -17,6 +21,9 @@ export type FetchLike = (url: string, init: RequestInit) => Promise<Pick<Respons
  * - 위키 요약: 자료 제목과 할 일 · 요약 몇 줄
  * - 사서에게 묻기: 사용자의 질문과 후보 자료의 제목
  * - 메모 읽기 (12/23 기획자 결정): 갈래나 꽂을 곳을 "사서가 정하기"로 둔 메모만 본문(앞 2,000자)을 보냄
+ * - 서가 미정 책 묶기 (12/24): 서가 미정 책의 제목 · 요약과 서가 이름 (하루 한 번까지)
+ * - 테마 만들기 (12/24): 사용자가 적은 분위기와 서가 이름
+ * 사용자가 서가에 한 줄 소개 · 낱말을 적어 두었으면 링크 · 메모를 읽을 때 함께 보냅니다 (꽂을 곳을 더 잘 고르려고).
  * 위키 전체 · 이메일은 보내지 않습니다.
  *
  * 키가 없으면 isEnabled가 false라서 부르는 쪽이 규칙으로 갑니다. 실패하면 AiHelperError를 던지고, 역시 규칙으로 이어 갑니다.
@@ -57,6 +64,7 @@ export class OpenAiHelper implements AiHelper {
         link: link.trim(),
         page: page && { title: page.title, description: page.description, text: page.text },
         shelves: shelves.map((shelf) => shelf.name),
+        ...OpenAiHelper.shelfNotes(shelves),
         habits: context.habits ?? [],
         // 사용자가 갈래를 골랐으면 사서는 묻지 않고 그 갈래로 자세히 정리 (skill 5 · 6절)
         chosenBranch: context.chosenBranch ?? null,
@@ -101,6 +109,7 @@ export class OpenAiHelper implements AiHelper {
         memo: memo.trim().slice(0, OpenAiHelper.memoCharacterLimit),
         today: context.today,
         shelves: shelves.map((shelf) => shelf.name),
+        ...OpenAiHelper.shelfNotes(shelves),
         habits: context.habits ?? [],
         chosenBranch: context.chosenBranch ?? null,
         shelfChosen: !!context.shelfChosen,
@@ -162,6 +171,34 @@ export class OpenAiHelper implements AiHelper {
     return { key: candidates[index].key, why };
   }
 
+  async groupTopics(books: BookToGroup[], shelves: Shelf[], themes: { key: string; label: string }[], atLeast: number): Promise<TopicGroup[]> {
+    const sent = books.slice(0, 40);
+    const answer = await this.askForJson(
+      shelfTopicSkill,
+      JSON.stringify({
+        books: sent.map((book, n) => ({ n, title: book.title, summary: book.summary.slice(0, 2) })),
+        shelves: shelves.map((shelf) => shelf.name),
+        themes,
+        atLeast,
+      }),
+    );
+    if (!Array.isArray(answer.groups)) throw new AiHelperError('bad-answer');
+    return (answer.groups as unknown[]).slice(0, 5).flatMap((raw): TopicGroup[] => {
+      const group = (raw && typeof raw === 'object' ? raw : {}) as Record<string, unknown>;
+      const plainName = OpenAiHelper.text(group.name).slice(0, 16);
+      const hintWords = OpenAiHelper.lines(group.hintWords, 8).filter((word) => word.length >= 2 && word.length <= 15);
+      const itemIds = Array.isArray(group.books) ? group.books.map((n) => sent[Number(n)]?.id).filter((id): id is string => !!id) : [];
+      if (!plainName || !hintWords.length || !itemIds.length) return [];
+      const name = plainName.endsWith('서가') ? plainName : `${plainName} 서가`;
+      const theme = themes.find((t) => t.key === group.theme)?.key ?? 'study';
+      return [{ topic: { key: `ai:${name}`, name, kind: 'custom', theme, hintWords, intro: OpenAiHelper.text(group.intro).slice(0, 40) }, itemIds }];
+    });
+  }
+
+  designTheme(wish: string, shelfName: string, catalog: PropCatalog): Promise<Record<string, unknown>> {
+    return this.askForJson(themeDesignSkill, JSON.stringify({ wish: wish.trim().slice(0, 100), shelf: shelfName, wallProps: catalog.wall, floorProps: catalog.floor }));
+  }
+
   // ── 안에서만 쓰는 도우미 ──────────────────────────────────
 
   /** 한 번 묻고 JSON 답을 받습니다. HTTP 상태를 AiHelperError 코드로 바꿔 화면이 알맞은 말을 하게 합니다 */
@@ -203,6 +240,12 @@ export class OpenAiHelper implements AiHelper {
     } catch {
       throw new AiHelperError('bad-answer');
     }
+  }
+
+  /** 사용자가 성격을 적어 둔 서가만: 한 줄 소개와 낱말 */
+  private static shelfNotes(shelves: Shelf[]) {
+    const notes = shelves.filter((shelf) => shelf.intro || shelf.hintWords?.length).map((shelf) => ({ name: shelf.name, intro: shelf.intro || undefined, words: shelf.hintWords?.slice(-20) }));
+    return notes.length ? { shelfNotes: notes } : {};
   }
 
   private static text(value: unknown): string {

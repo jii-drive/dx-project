@@ -9,6 +9,8 @@ import { TestDevice, TestLibrary } from './testWorld';
  * "이력서"는 단계로 나눠 보완하고, "파스타집"은 확신이 낮다고 답합니다. 받은 메모와 재료를 기록합니다.
  */
 class ScriptedMemoLibrarian implements AiHelper {
+  groupTopics = () => Promise.resolve([]);
+  designTheme = () => Promise.resolve({});
   readonly isEnabled = true;
   readonly memos: { memo: string; context: MemoContext }[] = [];
   checkConnection = async () => undefined;

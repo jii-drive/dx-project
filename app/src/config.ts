@@ -18,8 +18,14 @@ export const SONIA_SETTINGS = {
   skipsBeforeAsking: 3,
   /** 처음 시작할 때 고를 수 있는 서가 수. 나머지는 지도의 빈 방에서 들입니다 */
   maxShelvesAtStart: 3,
-  /** 지도의 서가 방 수 (12/23 기획자 결정, 6칸). 다음 단계에서는 사서가 새 서가를 제안할 때 늘어납니다 (ShelfRooms) */
+  /** 처음 지도의 서가 방 수 (12/23 기획자 결정, 6칸). 다 차면 사서가 새 서가를 제안할 때 아래 최대 수까지 늘어납니다 (ShelfRooms) */
   shelfRoomsOnMap: 6,
+  /** 방을 가장 많이 늘렸을 때의 수 (12/24 기획자 결정). 한 줄에 4칸이 넘으면 작은 화면에서 이름표와 소품이 들어가지 않아서 */
+  maxShelfRoomsOnMap: 8,
+  /** 서가 미정 책이 같은 주제로 몇 권 모이면 새 서가를 제안할지 (12/24, 07 R26의 nn). "만들지 않을래요" 뒤에는 새 책이 이만큼 더 모이면 다시 물음 */
+  booksBeforeSuggestingShelf: 3,
+  /** 새 서가 제안에 "나중에"라고 하면 며칠 뒤에 다시 물을지 (12/24) */
+  daysToPostponeShelfSuggestion: 7,
   /**
    * 서가 LV (V2, 12/23 기획자 결정): 도장 이만큼마다 LV이 하나씩 오르고 끝이 없습니다.
    * 가구 · 소품은 LV마다 하나씩 늘고, 방 크기(평수)는 아래 shelfLevelsForSize 구간에서만 커집니다.
@@ -35,10 +41,10 @@ export const SONIA_SETTINGS = {
   shelfRoomWeightBySize: [1, 1.6, 2.3, 3],
   /** 도서관 LV이 오르는 전체 도장 수 */
   stampsForLibraryLevel: [0, 5, 10, 15, 25, 40],
-  /** 이 날 수만큼 해낸 일 · 맡긴 자료가 없으면 "불 꺼진 서가" */
   /** 도서관 소식에 "오래 남은 새로운 도서"로 몇 권 보여 줄지, 며칠 지나면 오래 남은 것으로 볼지 (12/23) */
   newsLongWaitingCount: 2,
   newsLongWaitingDays: 7,
+  /** 이 날 수만큼 해낸 일 · 맡긴 자료가 없으면 "불 꺼진 서가" */
   daysUntilLightsOff: 7, // 12/23 V2 기획자 결정: 1주일 쓰지 않으면 불을 꺼 두고, 누르면 창고 보관을 제안
   /** 마지막 내보내기 뒤 며칠이 지나면 백업 알림을 띄울지 */
   backupReminderDays: 7,
@@ -95,7 +101,8 @@ export interface ShelfKind {
  * - 자기관리: 몸 · 외모 · 마음의 계획 · 루틴 / 여행: 밖에 나가서 하는 것 (장소가 있음 — 맛집 · 카페 포함)
  * - 재무: 돈의 흐름 / 취미 · 문화: 즐기려고 보는 것 (장소가 있으면 여행, 배우려고 읽으면 공부)
  * 키(study · work …)는 저장된 값이라 바꾸지 않고 이름만 바꿉니다 (work는 커리어, fit은 자기관리, money는 재무).
- * 다음 단계: 서가의 성격을 사용자가 바꿀 수 있게 합니다. 지금은 서가마다 낱말을 덮어쓸 자리(Shelf.hintWords)를 두었습니다.
+ * 서가의 성격(이름 · 한 줄 소개 · 낱말 · 테마)은 서가마다 사용자가 바꿀 수 있습니다 (12/24, 서가 설정).
+ * custom은 사서가 제안한 주제나 이름으로 들인 서가입니다. 이름 · 낱말 · 테마를 서가가 직접 지닙니다.
  */
 export const SHELF_KINDS: Record<string, ShelfKind> = {
   work: { name: '커리어 서가', pickLabel: '커리어 · 일', color: '#2d694d', wallColor: '#4f5f4a', rugColor: '#2d694d', hintWords: ['퇴사', '이직', '이력서', '포트폴리오', '면접', '회사', '업무', '경력', '커리어', '연봉', '퇴직', '취업', '채용'] },
@@ -106,10 +113,36 @@ export const SHELF_KINDS: Record<string, ShelfKind> = {
   culture: { name: '취미 · 문화 서가', pickLabel: '취미 · 문화', color: '#b0567a', wallColor: '#6a4458', rugColor: '#8f4766', hintWords: ['영화', '드라마', '전시', '공연', '책 추천', '음악', '게임', '취미', '뜨개', '그림', '넷플릭스'] },
   // 12/23 뺌 (기획자 결정 T10): 새로 고르게 하지 않음. 예전에 만든 요리 서가는 그대로 보입니다
   cook: { name: '요리 서가', pickLabel: '요리 · 살림', color: '#9b2e1b', wallColor: '#6e4038', rugColor: '#8a3a2c', hintWords: ['요리', '레시피', '밀프렙', '장보기', '반찬', '찌개', '볶음', 'recipe', 'cook'], retired: true },
+  custom: { name: '새 서가', pickLabel: '새 서가', color: '#4f8a8b', wallColor: '#4a5a5a', rugColor: '#4f8a8b', hintWords: [], retired: true },
 };
 
 /** 새로 고를 수 있는 서가 종류의 키 (뺀 종류 제외) */
 export const SHELF_KINDS_TO_OFFER = Object.keys(SHELF_KINDS).filter((kind) => !SHELF_KINDS[kind].retired);
+
+/** 사서가 새로 들이자고 제안할 수 있는 주제 하나 (12/24, ShelfSuggester) */
+export interface ShelfTopic {
+  key: string;
+  name: string;
+  /** 들일 서가의 종류. 종류가 없는 주제는 custom */
+  kind: string;
+  /** 방의 테마 (ui/ShelfThemes의 키) */
+  theme: string;
+  hintWords: string[];
+  /** 서가 한 줄 소개 (AI가 묶은 주제에만) */
+  intro?: string;
+}
+
+/**
+ * AI 없이 서가 미정 책을 묶어 볼 주제. 앞에 있을수록 좁은 주제이고, 낱말 수가 비기면 앞의 것을 고릅니다.
+ * 처음 고르는 서가 종류에는 없지만 자주 모이는 주제 넷을 더했습니다. 여기 있어도 책이 모이기 전에는 권하지 않습니다.
+ */
+export const SHELF_TOPICS: ShelfTopic[] = [
+  { key: 'cook', name: '요리 서가', kind: 'cook', theme: 'kitchen', hintWords: [...SHELF_KINDS.cook.hintWords, '살림', '베이킹', '도시락'] },
+  { key: 'garden', name: '식물 서가', kind: 'custom', theme: 'greenhouse', hintWords: ['식물', '화분', '가드닝', '텃밭', '다육', '분갈이', '몬스테라', '물주기'] },
+  { key: 'craft', name: '만들기 서가', kind: 'custom', theme: 'workshop', hintWords: ['뜨개', '뜨개질', '자수', '목공', '공예', 'diy', '재봉', '미싱', '도자기', '코바늘'] },
+  { key: 'lab', name: '기술 서가', kind: 'custom', theme: 'lab', hintWords: ['ai', '인공지능', '개발자', '코딩', '프로그래밍', '파이썬', '머신러닝', '챗gpt', 'chatgpt', 'python', 'github', '과학'] },
+  ...SHELF_KINDS_TO_OFFER.map((kind) => ({ key: kind, name: SHELF_KINDS[kind].name, kind, theme: kind, hintWords: SHELF_KINDS[kind].hintWords })),
+];
 
 /** 제목 · 메모에 이 낱말이 있으면 "할 일" 갈래로 봅니다 */
 export const TODO_HINT_WORDS = ['하기', '챙길', '체크리스트', '루틴', '따라하', '따라 하', '할 일'];

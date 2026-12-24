@@ -5,12 +5,14 @@ import { LibraryLookup } from '../domain/LibraryLookup';
 import type { Item, Library } from '../domain/model';
 import { ShelfWiki } from '../domain/ShelfWiki';
 import { useSonia } from './SoniaContext';
+import { ShelfSettings, type PersonalizeShelf } from './ShelfSettings';
 import { Win } from './Win';
 
 export interface ShelfHandlers {
   openBook: (itemId: string) => void;
   saveWiki: (shelfId: string, text: string) => Promise<boolean>;
-  rename: (shelfId: string, name: string) => Promise<boolean>;
+  /** 이름 · 한 줄 소개 · 낱말 · 테마 고치기 (12/24) */
+  personalize: PersonalizeShelf;
   store: (shelfId: string) => void;
   /** 꽂힌 책 한 권을 창고로 (12/23 V2) */
   storeBook: (itemId: string) => void;
@@ -38,8 +40,6 @@ export function ShelfWindow({ lib, id, tab0, focusItemId, h, onClose }: { lib: L
   const showInWiki = (itemId: string) => (setWikiFocusId(itemId), setTab('wiki'));
   const showInBooks = (itemId: string) => (setOpenBookId(itemId), setTab('books'));
   const [wiki, setWiki] = useState<string | null>(null);
-  const [name, setName] = useState(s?.name ?? '');
-  const [nameErr, setNameErr] = useState('');
   if (!s) return null;
   const books = LibraryLookup.itemsOnShelf(lib, id);
   const stamps = growth.stampsOnShelf(lib, id);
@@ -47,14 +47,6 @@ export function ShelfWindow({ lib, id, tab0, focusItemId, h, onClose }: { lib: L
   const size = growth.shelfSizeFor(stamps.length);
   const nextSize = growth.nextShelfSize(stamps.length);
   const lit = growth.isShelfLit(lib, id);
-
-  const saveName = async () => {
-    const n = name.trim();
-    if (!n) return setNameErr('서가 이름을 적어 주세요.');
-    if (lib.shelves.some((x) => x.id !== id && x.name === n)) return setNameErr('같은 이름의 서가가 있어요. 다른 이름을 적어 주세요.');
-    setNameErr('');
-    await h.rename(id, n);
-  };
 
   return (
     <Win title={`${s.name} — LV.${level} · ${size + 1}평 ${SCREEN_TEXT.shelfSizeNames[size]}`} onClose={onClose} wide>
@@ -120,19 +112,7 @@ export function ShelfWindow({ lib, id, tab0, focusItemId, h, onClose }: { lib: L
         </>
       )}
 
-      {tab === 'set' && (
-        <>
-          <div class={`field ${nameErr ? 'bad' : ''}`}>
-            <label for="sh-name">서가 이름</label>
-            <input id="sh-name" value={name} maxLength={20} onInput={(e) => setName((e.target as HTMLInputElement).value)} onKeyDown={(e) => e.key === 'Enter' && saveName()} />
-            {nameErr && <p class="ferr">! {nameErr}</p>}
-          </div>
-          <div class="actions"><button class="btn pri" disabled={name.trim() === s.name} onClick={saveName}>이름 바꾸기</button></div>
-          <div class="sec">창고에 보관하기</div>
-          <p class="cap">덜 볼 서가를 통째로 치워 둬요. 지우지 않고 소냐 폴더의 창고/ 에 두며, 이 방은 빈 방이 되어 다른 서가를 들일 수 있어요. 도장과 단계는 그대로이고, 언제든 다시 배치할 수 있어요.</p>
-          <div class="actions"><button class="btn" onClick={() => h.store(id)}>창고에 보관하기</button></div>
-        </>
-      )}
+      {tab === 'set' && <ShelfSettings lib={lib} shelf={s} onPersonalize={h.personalize} onStore={() => h.store(id)} />}
     </Win>
   );
 }

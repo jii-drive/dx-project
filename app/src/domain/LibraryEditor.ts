@@ -158,10 +158,21 @@ export class LibraryEditor {
 
   // ── 서가 ──────────────────────────────────────────────────
 
-  renameShelf(library: Library, shelfId: string, newName: string): Library {
+  /**
+   * 서가의 성격 고치기 (12/24 기획자 결정): 이름 · 한 줄 소개 · 짐작 낱말 · 테마를 따로따로.
+   * 도장 · LV · 책은 건드리지 않습니다. 이미 꽂을 곳이 정해진 자료도 옮기지 않습니다 (다음에 맡기는 자료부터).
+   */
+  personalizeShelf(library: Library, shelfId: string, changes: Partial<Pick<Shelf, 'name' | 'intro' | 'hintWords' | 'theme' | 'madeTheme'>>): Library {
     const shelf = LibraryLookup.findShelf(library, shelfId);
-    const trimmedName = newName.trim();
-    return shelf && trimmedName ? this.replaceShelf(library, { ...shelf, name: trimmedName }) : library;
+    if (!shelf) return library;
+    const { name, hintWords, intro, ...others } = changes;
+    return this.replaceShelf(library, {
+      ...shelf,
+      ...others,
+      ...(name?.trim() ? { name: name.trim() } : {}),
+      ...(intro !== undefined ? { intro: intro.trim() } : {}),
+      ...(hintWords ? { hintWords: [...new Set(hintWords.map((word) => word.trim()).filter(Boolean))] } : {}),
+    });
   }
 
   /**
