@@ -23,6 +23,7 @@ import { KoreanText } from './KoreanText';
 import type { ShelfLevelUp } from '../domain/GrowthKeeper';
 import { LevelUp, type AddedPropView } from './LevelUp';
 import { NewsWindow, type NewsHandlers } from './NewsWindow';
+import { SummaryText } from '../domain/SummaryText';
 import type { LibraryNewsReport } from '../domain/LibraryNews';
 import { LibrarianWalker, type LibrarianPose } from './LibrarianWalker';
 import { LibraryMap, type WalkTarget } from './LibraryMap';
@@ -316,7 +317,7 @@ export function Home({ library, saveLibrary }: { library: Library; saveLibrary: 
         ? `${quoted(item.title)} 할 일 ${item.tasks.length}개로 나눴어요.\n${item.tasks.map((task, index) => `${index + 1}. ${task.text}`).join('\n')}`
         : !item.summary.length
           ? `${quoted(item.title)} 지식으로 두었어요.`
-          : `${quoted(item.title)} 핵심 ${item.summary.length}줄로 정리해 두었어요. 습득하면 서가 위키에도 들어가요.`;
+          : `${quoted(item.title)} 핵심 ${SummaryText.plain(item.summary).length}줄로 정리해 두었어요. 습득하면 서가 위키에도 들어가요.`;
     setLibrarianSays({
       text: body + readNote + aiNote,
       choices: [{ label: '펼쳐 보기', kind: 'pri', run: () => setOpenWindow({ kind: 'book', itemId: item.id }) }, { label: '계속하기' }],
@@ -665,12 +666,12 @@ export function Home({ library, saveLibrary }: { library: Library; saveLibrary: 
       const item = LibraryLookup.findItem(library, itemId);
       const shelf = item && LibraryLookup.findShelf(library, item.shelfId);
       if (!item || !shelf) return;
-      // AI 도움이 켜져 있으면 제목과 할 일 · 요약만 보내 3줄로 줄이고, 꺼져 있거나 실패하면 할 일 · 요약을 그대로 씀
+      // 이미 정리된 자료는 다시 줄이지 않고 그대로 (12/24). 할 일 이름만 있으면 AI에 제목과 할 일을 보내 요약하고, 꺼져 있거나 실패하면 할 일을 그대로 씀
       let summaryLines: string[] = [];
       let aiSummaryFailed = false;
-      if (sonia.ai.isEnabled) {
+      if (sonia.ai.isEnabled && !SummaryText.isDetailed(item)) {
         try {
-          summaryLines = await sonia.ai.summarize(item.title, [...item.tasks.map((task) => task.text), ...item.summary]);
+          summaryLines = await sonia.ai.summarize(item.title, item.tasks.map((task) => task.text));
         } catch {
           aiSummaryFailed = true;
         }

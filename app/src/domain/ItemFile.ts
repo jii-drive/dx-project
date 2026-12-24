@@ -4,7 +4,7 @@ import type { Task } from './model';
 export interface ItemFileContent {
   title: string;
   /** "- [ ] 글" 줄들. text에는 "(내일)" 같은 할 때가 아직 붙어 있을 수 있음 */
-  taskLines: { text: string; checked: boolean }[];
+  taskLines: { text: string; checked: boolean; detail?: string }[];
   summary: string[];
   note: string;
   /** 정해진 칸 밖에 쓴 글이 있어 내 메모로 옮겼는가 */
@@ -50,7 +50,10 @@ export class ItemFile {
       } else if (section === 'top' && !content.title && /^#\s*\S/.test(line) && !line.startsWith('##')) content.title = line.replace(/^#\s*/, '').trim();
       else if (section === 'tasks') {
         const task = ItemFile.readTaskLine(line);
-        if (task.text) content.taskLines.push(task);
+        const above = content.taskLines.at(-1);
+        // 들여 쓴 줄은 바로 위 할 일의 설명 (체크 칸이 있으면 들여 써도 할 일)
+        if (above && /^(\s{2,}|\t)/.test(line) && !/^\s*(?:[-*]\s*)?\[[ xX]?\]/.test(line)) above.detail = [above.detail, task.text].filter(Boolean).join(' ') || undefined;
+        else if (task.text) content.taskLines.push(task);
       } else if (section === 'summary') {
         const point = line.trim().replace(/^[-*]\s+/, '');
         if (!/^[-*]?$/.test(point)) content.summary.push(point);
@@ -90,16 +93,21 @@ export class ItemFile {
       });
     let keptDone = false;
     const newlyChecked: number[] = [];
+    const withDetail = (task: Task, detail = ''): Task => {
+      if ((task.detail ?? '') === detail) return task;
+      const { detail: _old, ...rest } = task;
+      return detail ? { ...rest, detail } : rest;
+    };
     const tasks = lines.map((line, i): Task => {
       const before = partner[i] === undefined ? undefined : old[partner[i]];
       if (line.checked && !before?.done) newlyChecked.push(i);
-      if (!before) return { text: line.text, done: false };
+      if (!before) return withDetail({ text: line.text, done: false }, line.detail);
       if (before.done && !line.checked) keptDone = true;
-      if (ItemFile.taskText(before) === line.text) return before;
+      if (ItemFile.taskText(before) === line.text) return withDetail(before, line.detail);
       const whenMark = before.when ? ` (${before.when})` : '';
-      if (whenMark && line.text.endsWith(whenMark) && line.text.length > whenMark.length) return { ...before, text: line.text.slice(0, -whenMark.length).trim() };
+      if (whenMark && line.text.endsWith(whenMark) && line.text.length > whenMark.length) return withDetail({ ...before, text: line.text.slice(0, -whenMark.length).trim() }, line.detail);
       const { when: _when, dueOn: _dueOn, ...rest } = before; // "(내일)"을 지웠으면 할 때도 지운 것
-      return { ...rest, text: line.text };
+      return withDetail({ ...rest, text: line.text }, line.detail);
     });
     return { tasks, newlyChecked, keptDone, addedCount: partner.filter((found) => found === undefined).length };
   }

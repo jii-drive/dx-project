@@ -99,6 +99,17 @@ describe('OpenAiHelper', () => {
     expect(await helper.analyzeLink('https://youtu.be/x', shelves, { page, chosenBranch: 'know' })).toMatchObject({ tasks: [], summary: [], readFrom: 'title' });
   });
 
+  it('할 일은 준비물과 단계별 설명을, 지식은 결론과 소제목별 요점을 담는다. 마감은 소제목 앞에', async () => {
+    const page = { title: '글', description: '', text: '본문' };
+    const read = (content: object) => new OpenAiHelper(new MemoryAiKeyStore('sk-test'), settings, fakeOpenAi({ content }).fetchFn).analyzeLink('https://ex.com/a', shelves, { page });
+    const base = { title: '제목', confidence: 'high', shelf: null, readFrom: 'text' };
+    const recipe = await read({ ...base, branch: 'todo', conclusion: '7분 찌개', prepare: ['- 김치 3줌', '물\n700ml'], tasks: [{ text: '볶기', how: '중불에서 3분' }, { text: '끓이기', how: '끓이기' }, '담기', { how: '이름 없음' }], sections: [{ heading: '무시', points: ['무시'] }], deadline: '2027-01-31' });
+    expect(recipe.summary).toEqual(['> 7분 찌개', '마감: 2027-01-31', '### 준비물', '김치 3줌', '물 700ml']);
+    expect(recipe.tasks).toEqual([{ text: '볶기', detail: '중불에서 3분', done: false }, { text: '끓이기', done: false }, { text: '담기', done: false, when: '마감 전' }]);
+    const article = await read({ ...base, branch: 'know', conclusion: '> 결론', prepare: ['무시'], tasks: [], sections: [{ heading: '## 까닭', points: ['하나', 3, ''] }, { heading: '빈 칸', points: [] }, null] });
+    expect(article).toMatchObject({ summary: ['> 결론', '### 까닭', '하나'], tasks: [] });
+  });
+
   it('링크 읽기 답: 확신이 낮으면 물을 자료로, 마감은 마지막 할 일과 요약에, 사용자가 고른 갈래가 먼저', async () => {
     const page = { title: '청년 월세 지원 신청 안내', description: '1/31 마감', text: '' };
     const reply = { title: '청년 월세 지원', kind: '공고·신청', branch: 'know', confidence: 'low', shelf: null, tasks: ['자격 확인하기', '신청하기'], deadline: '2027-01-31', summary: [], readFrom: 'description', why: '신청이 필요해요' };

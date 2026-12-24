@@ -55,7 +55,7 @@ export const SONIA_SETTINGS = {
   /** 로그인했을 때, 화면을 보고 있는 동안 몇 밀리초마다 서버의 새 내용을 확인할지 (탭이 가려져 있으면 확인하지 않음. 서버에 닿지 않을 때 다시 시도하는 간격으로도 씀) */
   cloudCheckIntervalMs: 60000,
   aiModel: 'gpt-4o-mini',
-  aiTimeoutMs: 15000,
+  aiTimeoutMs: 45000,
   /** 링크 읽기: 같은 종류(예: 맛집)를 사용자가 같은 갈래로 몇 번 고르면 그 뒤로는 묻지 않을지 (12/23, link-reading-skill.md 3절) */
   branchChoicesBeforeNotAsking: 2,
   /** 링크 읽기: 중계가 페이지를 읽는 데 기다리는 밀리초 (넘으면 주소만으로 판단) */

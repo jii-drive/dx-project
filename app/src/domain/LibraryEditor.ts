@@ -100,10 +100,15 @@ export class LibraryEditor {
     if (!item || item.branch !== 'todo') return library;
     const cleanLines = taskLines.map((line) => line.trim()).filter(Boolean);
     if (!cleanLines.length) throw new EditRefusedError('할 일이 하나는 있어야 해요. 필요 없으면 방출해 주세요.');
+    // 줄 수가 그대로면 글만 고친 것이라, 그 자리 할 일의 설명을 이어받음
+    const detailAt = (index: number) => {
+      const old = item.tasks[index];
+      return cleanLines.length === item.tasks.length && old?.detail && !cleanLines.includes(old.text) ? { detail: old.detail } : {};
+    };
     const unusedOldTasks = [...item.tasks];
-    const tasks: Task[] = cleanLines.map((text) => {
+    const tasks: Task[] = cleanLines.map((text, index) => {
       const sameTextIndex = unusedOldTasks.findIndex((old) => old.text === text);
-      return sameTextIndex >= 0 ? unusedOldTasks.splice(sameTextIndex, 1)[0] : { text, done: false };
+      return sameTextIndex >= 0 ? unusedOldTasks.splice(sameTextIndex, 1)[0] : { text, done: false, ...detailAt(index) };
     });
     const titleWasAutomatic = item.type === 'memo' && item.title === ItemClassifier.memoTitleFor(item.tasks);
     return this.replaceItem(library, { ...item, tasks, title: titleWasAutomatic ? ItemClassifier.memoTitleFor(tasks) : item.title });

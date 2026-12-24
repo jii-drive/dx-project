@@ -1,3 +1,4 @@
+import { SummaryText } from '../domain/SummaryText';
 import { useEffect, useRef, useState } from 'preact/hooks';
 import { MenuBarApp, type GivenAnswer } from '../adapters/MenuBarApp';
 import { DroppedTextReader } from '../adapters/DroppedTextReader';
@@ -215,7 +216,7 @@ function MiniDesk({ library, saveLibrary, lastSaveFailed }: { library: Library; 
       if (!result) return setSays({ text: '이미 해낸 할 일이 있거나 서가에 꽂힌 자료라 갈래를 바꾸지 않았어요.' });
       if (!(await saveLibrary(result.library))) return setSays(null);
       setSays({
-        text: `${branch === 'todo' ? `할 일 ${result.item.tasks.length}개로 나눴어요.` : `핵심 ${result.item.summary.length}줄로 정리했어요.`}${result.aiFailed ? '\n(AI 도움 없이 갈래만 바꿨어요)' : ''}`,
+        text: `${branch === 'todo' ? `할 일 ${result.item.tasks.length}개로 나눴어요.` : `핵심 ${SummaryText.plain(result.item.summary).length}줄로 정리했어요.`}${result.aiFailed ? '\n(AI 도움 없이 갈래만 바꿨어요)' : ''}`,
       });
     });
 

@@ -102,6 +102,8 @@ export interface ShelfAsks {
 
 export interface Task {
   text: string;
+  /** 어떻게 하는지 한두 문장 (양 · 시간 · 장소처럼 원문에 있던 것, 12/24). 없으면 비움 */
+  detail?: string;
   /** "언제 할까요?" — 고르지 않아도 됨 */
   when?: string;
   /** 고른 때를 날짜로 바꾼 것: 이날부터 오늘 추천 맨 앞에 올림 (WhenToDo, 없으면 적어 두기만) */

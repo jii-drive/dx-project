@@ -2,6 +2,7 @@ import { SCREEN_TEXT } from '../config';
 import { ItemFile } from './ItemFile';
 import { LibraryLookup } from './LibraryLookup';
 import type { Item, Library } from './model';
+import { SummaryText } from './SummaryText';
 
 /** 소냐 폴더의 파일 하나 */
 export interface FolderFile {
@@ -42,9 +43,9 @@ export class MarkdownExporter {
     ];
     const body = [`# ${item.title}`, ''];
     if (item.tasks.length) {
-      body.push(`## ${ItemFile.tasksHeading}`, ...item.tasks.map((task) => `- [${task.done ? 'x' : ' '}] ${ItemFile.taskText(task)}`), '');
+      body.push(`## ${ItemFile.tasksHeading}`, ...item.tasks.flatMap((task) => [`- [${task.done ? 'x' : ' '}] ${ItemFile.taskText(task)}`, ...(task.detail ? [`  - ${task.detail}`] : [])]), '');
     }
-    if (item.summary.length) body.push(`## ${ItemFile.summaryHeading}`, ...item.summary.map((line) => `- ${line}`), '');
+    if (item.summary.length) body.push(`## ${ItemFile.summaryHeading}`, ...SummaryText.toMarkdown(item.summary), '');
     body.push(`## ${ItemFile.noteHeading}`, item.note || '');
     return [...frontmatter, '', ...body].join('\n').trimEnd() + '\n';
   }
@@ -52,9 +53,9 @@ export class MarkdownExporter {
   /** "위키에 기록"할 때 서가 위키 끝에 붙일 한 절. [[자료 이름]]으로 자료 파일과 엮습니다 */
   wikiSectionFor(item: Item, summaryLines: string[] = []): string {
     const linkName = MarkdownExporter.safeFileName(item.title);
-    // 사서의 지식 요약은 3~5줄 (link-reading-skill.md 6절)이라 다섯 줄까지 넣음
-    const bullets = (summaryLines.length ? summaryLines : item.tasks.map((task) => task.text).concat(item.summary)).slice(0, 5);
-    return [`## ${item.title}`, ...bullets.map((line) => `- ${line}`), `- [[${linkName}]]`, ''].join('\n');
+    // 사서가 정리한 것을 줄이지 않고 모두 넣음 (12/24, 전에는 다섯 줄까지)
+    const lines = summaryLines.length ? summaryLines : SummaryText.linesForWiki(item);
+    return [`## ${item.title}`, ...SummaryText.toMarkdown(lines), `- [[${linkName}]]`, ''].join('\n');
   }
 
   /** 자료 파일이 놓일 경로 */

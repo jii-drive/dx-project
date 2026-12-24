@@ -71,6 +71,12 @@ body { margin: 0; background: var(--bg); color: var(--lite); font: var(--t-body)
 .wiki .wsec.focus { background: var(--acc-soft); border-left-color: var(--acc); }
 .wiki .wsec h4 { margin: 0 0 2px; font: 700 var(--t-body) var(--ui); }
 .wiki .wsec ul { margin: 0 0 2px; padding-left: 18px; white-space: normal; }
+/* 사서 요약: 결론 · 소제목 · 요점 (12/24) */
+.summary { white-space: normal; }
+.summary .concl { margin: 4px 0 8px; padding: 6px 10px; background: var(--acc-soft); border-left: 3px solid var(--acc); }
+.summary h5 { margin: 10px 0 2px; font: 700 var(--t-body) var(--ui); }
+.summary ul { margin: 2px 0 6px; padding-left: 18px; }
+.task label small, .peek-tasks small { display: block; margin-top: 2px; font: var(--t-cap) var(--ui); color: var(--sub); text-decoration: none; }
 .wiki .wlink { background: none; border: 0; padding: 0; color: var(--pri); font: var(--t-cap) var(--ui); cursor: pointer; text-decoration: underline; }
 .wiki .wlink.off { color: var(--sub); text-decoration: none; cursor: default; }
 .sec { font-size: var(--t-cap); color: var(--sub); margin: 12px 0 6px; letter-spacing: .02em; }

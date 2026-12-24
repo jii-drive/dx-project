@@ -1,7 +1,7 @@
 import { MarkdownExporter } from './MarkdownExporter';
 import type { Item } from './model';
 
-/** 서가 위키의 한 덩어리: "## 제목" 한 줄과 그 아래 줄들 */
+/** 서가 위키의 한 덩어리: "## 제목" 한 줄과 그 아래 줄들 (작은 제목 "### …"은 같은 덩어리의 줄, 12/24) */
 export interface WikiSection {
   /** 제목 (## 뒤). 맨 위 "# 서가 이름"이나 제목 없는 앞부분은 '' */
   heading: string;
@@ -22,7 +22,7 @@ export class ShelfWiki {
     let current: WikiSection = { heading: '', lines: [], linkName: null };
     for (const rawLine of wiki.split('\n')) {
       const line = rawLine.trim();
-      const heading = line.match(/^#{2,}\s+(.*)$/);
+      const heading = line.match(/^##\s+(.*)$/);
       if (heading) {
         sections.push(current);
         current = { heading: heading[1].trim(), lines: [], linkName: null };
@@ -69,8 +69,8 @@ export class ShelfWiki {
     const standsFor = (block: string) => ShelfWiki.sections(block).some((section) => section.linkName === linkName);
     const headingIs = (block: string) => block.split('\n', 1)[0].replace(/^##\s+/, '').trim() === item.title;
     const mine = blocks.find((block) => isBlock(block) && standsFor(block)) ?? blocks.find((block) => isBlock(block) && headingIs(block) && !linksIn(block).length);
-    const standaloneLinks = mine ? new Set(ShelfWiki.sections(mine).map((section) => section.linkName).filter((name) => name && name !== linkName)) : new Set();
-    if (!mine || standaloneLinks.size) return { rest: wiki, taken: '' };
+    const otherLinks = [...(mine ?? '').matchAll(/^\s*(?:[-*]\s*)?\[\[([^\]]+)\]\]\s*$/gm)].filter((link) => link[1].trim() !== linkName);
+    if (!mine || otherLinks.length) return { rest: wiki, taken: '' };
     const rest = blocks.filter((block) => block !== mine).join('').trimEnd();
     return { rest: rest ? `${rest}\n` : '', taken: `${mine.trimEnd()}\n` };
   }

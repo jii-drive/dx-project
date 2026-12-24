@@ -1,3 +1,4 @@
+import { SummaryView } from './SummaryView';
 import { useEffect, useRef, useState } from 'preact/hooks';
 import { SCREEN_TEXT, SHELF_KINDS } from '../config';
 import { DateMath } from '../domain/DateMath';
@@ -156,13 +157,13 @@ function ShelvedBook({ book, wiki, isOpen, onToggle, onOpenFull, onShowInWiki, o
           )}
           {book.tasks.length > 0 && (
             <ul class="peek-tasks">
-              {book.tasks.map((task) => <li class={task.done ? 'done' : ''}>{task.done ? '✓' : '·'} {task.text}</li>)}
+              {book.tasks.map((task) => <li class={task.done ? 'done' : ''}>{task.done ? '✓' : '·'} {task.text}{task.detail && <small>{task.detail}</small>}</li>)}
             </ul>
           )}
           {summaryLines.length > 0 ? (
             <>
               {!book.summary.length && <p class="cap">위키에 적힌 요약</p>}
-              <ul>{summaryLines.map((line) => <li>{line}</li>)}</ul>
+              <SummaryView lines={summaryLines} />
             </>
           ) : (
             !book.tasks.length && <p class="cap">적힌 요약이 없어요. 원문을 보거나 "위키에 기록"으로 사서에게 요약을 맡겨 보세요.</p>
@@ -202,7 +203,7 @@ function WikiView({ wiki, books, focusItemId, onOpenBook }: { wiki: string; book
         return (
           <section class={`wsec ${isFocus ? 'focus' : ''}`} ref={isFocus ? focused : undefined}>
             {section.heading && <h4>{section.heading}</h4>}
-            {section.lines.length > 0 && <ul>{section.lines.map((line) => <li>{line}</li>)}</ul>}
+            {section.lines.length > 0 && <SummaryView lines={section.lines} />}
             {section.linkName &&
               (linked ? (
                 <button class="wlink" onClick={() => onOpenBook(linked.id)}>[[{section.linkName}]] 꽂힌 책에서 보기 →</button>

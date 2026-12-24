@@ -5,6 +5,7 @@ import { ShelfWiki } from '../domain/ShelfWiki';
 import { WhenToDo } from '../domain/WhenToDo';
 import type { Library } from '../domain/model';
 import { KoreanText } from './KoreanText';
+import { SummaryView } from './SummaryView';
 import { Win } from './Win';
 
 export interface BookHandlers {
@@ -100,6 +101,9 @@ export function BookWindow({ lib, id, h, onClose }: { lib: Library; id: string; 
         </div>
       )}
 
+      {/* 준비물 · 마감처럼 시작하기 전에 볼 것 (12/24) */}
+      {it.branch === 'todo' && it.summary.length > 0 && <SummaryView lines={it.summary} />}
+
       {it.branch === 'todo' && (
         <>
           <div class="sec">
@@ -124,7 +128,7 @@ export function BookWindow({ lib, id, h, onClose }: { lib: Library; id: string; 
               {it.tasks.map((t, i) => (
                 <div class={`task ${t.done ? 'done' : ''}`}>
                   <input type="checkbox" id={`tk-${i}`} checked={t.done} disabled={t.done} onChange={() => h.check(it.id, i)} />
-                  <label for={`tk-${i}`} style={{ flex: 1 }}>{t.text}</label>
+                  <label for={`tk-${i}`} style={{ flex: 1 }}>{t.text}{t.detail && <small>{t.detail}</small>}</label>
                   {!t.done && (
                     <select aria-label={`${t.text} 언제 할까요?`} class="when" value={t.when ?? ''} onChange={(e) => h.setWhen(it.id, i, (e.target as HTMLSelectElement).value)}>
                       <option value="">언제 할까요?</option>
@@ -135,6 +139,7 @@ export function BookWindow({ lib, id, h, onClose }: { lib: Library; id: string; 
               ))}
             </div>
           )}
+          {readFromNote && <p class="cap">{readFromNote}</p>}
           {!it.shelfId && <p class="cap">꽂을 서가를 정하면 그동안 해낸 만큼 도장을 찍어 드려요.</p>}
         </>
       )}
@@ -149,12 +154,12 @@ export function BookWindow({ lib, id, h, onClose }: { lib: Library; id: string; 
             {canSwitchBranch && it.branchCheck !== 'ask' && <button class="btn sm" onClick={() => h.chooseBranch(it.id, 'todo')}>할 일로 바꾸기</button>}
           </div>
           {it.summary.length ? (
-            <ul>{it.summary.map((l) => <li>{l}</li>)}</ul>
+            <SummaryView lines={it.summary} />
           ) : wikiLines.length ? (
             // 요약은 비었지만 위키에 기록할 때 사서가 요약해 둔 줄이 있으면 그걸 보여 줌 (12/23)
             <>
               <p class="cap">위키에 적힌 요약</p>
-              <ul>{wikiLines.map((l) => <li>{l}</li>)}</ul>
+              <SummaryView lines={wikiLines} />
             </>
           ) : (
             <p class="cap">{it.ruleOnly ? 'AI 도움이 꺼져 있어 요약을 비워 두었어요. 원문을 보고 판단해 주세요.' : '요약할 내용을 찾지 못했어요. 원문을 보고 판단해 주세요.'}</p>

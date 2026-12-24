@@ -1,6 +1,7 @@
 import type { SoniaSettings } from '../config';
 import type { ItemAnalysis } from '../domain/ItemClassifier';
 import type { ReadFrom, Shelf, Task } from '../domain/model';
+import { SummaryText } from '../domain/SummaryText';
 import type { TopicGroup } from '../domain/ShelfSuggester';
 import type { PropCatalog } from '../domain/ThemeDesign';
 import { AiHelperError, type AiHelper, type BookToGroup, type LinkContext, type MemoContext } from '../ports/AiHelper';
@@ -17,7 +18,7 @@ export type FetchLike = (url: string, init: RequestInit) => Promise<Pick<Respons
  * OpenAI로 사서를 돕습니다 (사용자 키, 브라우저에서 직접 부름).
  *
  * 보내는 것은 최소한만 (01 8절, CLAUDE.md "AI"):
- * - 링크 분석: 링크 주소와 서가 이름 목록. 페이지 내용은 읽지 않습니다(브라우저가 남의 페이지를 열 수 없으므로)
+ * - 링크 읽기: 링크 주소, 중계가 읽어 온 페이지 글, 서가 이름 목록
  * - 위키 요약: 자료 제목과 할 일 · 요약 몇 줄
  * - 사서에게 묻기: 사용자의 질문과 후보 자료의 제목
  * - 메모 읽기 (12/23 기획자 결정): 갈래나 꽂을 곳을 "사서가 정하기"로 둔 메모만 본문(앞 2,000자)을 보냄
@@ -77,10 +78,10 @@ export class OpenAiHelper implements AiHelper {
     const deadline = typeof answer.deadline === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(answer.deadline) ? answer.deadline : null;
     // 제목만 읽었으면(막힌 유튜브 등) 사서가 단계 · 요약을 지어내도 쓰지 않음 (12/24). 갈래 · 서가 짐작만 받음
     const readTitleOnly = !!page && !page.description && !page.text;
-    const taskTexts = branch === 'todo' && !readTitleOnly ? OpenAiHelper.lines(answer.tasks, 5) : [];
+    const steps = branch === 'todo' && !readTitleOnly ? OpenAiHelper.steps(answer.tasks) : [];
     // 마감이 보이면 마지막 할 일(대개 "신청하기")에 "마감 전"을 적어 둠 (WhenToDo: 날짜로 바꾸지 않고 적어 두기만)
-    const tasks: Task[] = taskTexts.map((text, index) => ({ text, done: false, ...(deadline && index === taskTexts.length - 1 ? { when: '마감 전' } : {}) }));
-    const summary = readTitleOnly ? [] : OpenAiHelper.lines(answer.summary, branch === 'know' ? 5 : 2);
+    const tasks: Task[] = steps.map((step, index) => ({ ...step, done: false, ...(deadline && index === steps.length - 1 ? { when: '마감 전' } : {}) }));
+    const { conclusion, body } = readTitleOnly ? { conclusion: [], body: [] } : OpenAiHelper.notes(answer, branch);
     const readFrom: ReadFrom = readTitleOnly ? 'title' : (['text', 'description', 'title', 'link-only'] as const).find((r) => r === answer.readFrom) ?? (page ? 'title' : 'link-only');
     const host = link.replace(/^https?:\/\//, '').replace(/^www\./, '').split(/[/?#]/)[0];
     return {
@@ -91,7 +92,8 @@ export class OpenAiHelper implements AiHelper {
       branch,
       shelfId: shelf?.id ?? null,
       tasks: branch === 'todo' && !tasks.length ? [{ text: '원본 열어 할 일 정리하기', done: false }] : tasks,
-      summary: deadline ? [...summary, `마감: ${deadline}`] : summary,
+      // 마감은 소제목 아래에 섞이지 않게 결론 바로 뒤에
+      summary: [...conclusion, ...(deadline ? [`마감: ${deadline}`] : []), ...body],
       linkKind: OpenAiHelper.text(answer.kind) || undefined,
       // 사용자가 이미 골랐으면 다시 묻지 않음. 아니면 사서가 확신이 낮을 때만 물음 (skill 3절 "확신도")
       needsBranchChoice: !context.chosenBranch && answer.confidence === 'low',
@@ -178,7 +180,7 @@ export class OpenAiHelper implements AiHelper {
     const answer = await this.askForJson(
       shelfTopicSkill,
       JSON.stringify({
-        books: sent.map((book, n) => ({ n, title: book.title, summary: book.summary.slice(0, 2) })),
+        books: sent.map((book, n) => ({ n, title: book.title, summary: SummaryText.plain(book.summary).slice(0, 2) })),
         shelves: shelves.map((shelf) => shelf.name),
         themes,
         atLeast,
@@ -248,6 +250,49 @@ export class OpenAiHelper implements AiHelper {
   private static shelfNotes(shelves: Shelf[]) {
     const notes = shelves.filter((shelf) => shelf.intro || shelf.hintWords?.length).map((shelf) => ({ name: shelf.name, intro: shelf.intro || undefined, words: shelf.hintWords?.slice(-20) }));
     return notes.length ? { shelfNotes: notes } : {};
+  }
+
+  /** 사서가 정리한 글의 한도 (AI가 끝없이 길게 쓰지 못하게). 링크 읽기 skill 5 · 6절의 개수와 맞춤 */
+  private static readonly noteLimits = { steps: 8, prepare: 20, sections: 6, points: 7, lineLength: 240 };
+
+  /** 할 일 단계: {text, how}. 글만 온 답도 받음 */
+  private static steps(value: unknown): Pick<Task, 'text' | 'detail'>[] {
+    if (!Array.isArray(value)) return [];
+    return value
+      .map((raw) => {
+        const step = (raw && typeof raw === 'object' ? raw : { text: raw }) as Record<string, unknown>;
+        const text = OpenAiHelper.noteLine(step.text);
+        const detail = OpenAiHelper.noteLine(step.how);
+        // 할 일 이름을 되풀이한 설명은 뺌
+        return { text, ...(detail && detail !== text ? { detail } : {}) };
+      })
+      .filter((step) => step.text)
+      .slice(0, OpenAiHelper.noteLimits.steps);
+  }
+
+  /** 한 줄 결론과, 준비물(할 일) 또는 소제목별 요점(지식) */
+  private static notes(answer: Record<string, unknown>, branch: 'todo' | 'know'): { conclusion: string[]; body: string[] } {
+    const { prepare, sections, points } = OpenAiHelper.noteLimits;
+    const lines = (value: unknown, max: number) => (Array.isArray(value) ? value.map(OpenAiHelper.noteLine).filter(Boolean).slice(0, max) : []);
+    const conclusionText = OpenAiHelper.noteLine(answer.conclusion);
+    const conclusion = conclusionText ? [SummaryText.conclusion(conclusionText)] : [];
+    if (branch === 'todo') {
+      const things = lines(answer.prepare, prepare);
+      return { conclusion, body: [...lines(answer.summary, 2), ...(things.length ? [SummaryText.heading(SummaryText.prepareHeading), ...things] : [])] };
+    }
+    const body = (Array.isArray(answer.sections) ? answer.sections : []).slice(0, sections).flatMap((raw) => {
+      const section = (raw && typeof raw === 'object' ? raw : {}) as Record<string, unknown>;
+      const inside = lines(section.points, points);
+      const heading = OpenAiHelper.noteLine(section.heading);
+      return inside.length ? [...(heading ? [SummaryText.heading(heading)] : []), ...inside] : [];
+    });
+    return { conclusion, body: body.length ? body : lines(answer.summary, points) };
+  }
+
+  /** 한 줄로 다듬음: 줄바꿈을 없애고, AI가 앞에 붙인 "- " · "## " 같은 표시를 뗌 (표시는 SummaryText가 붙임) */
+  private static noteLine(value: unknown): string {
+    if (typeof value !== 'string') return '';
+    return value.replace(/\s+/g, ' ').replace(/^\s*(?:[-*•>]\s+|#+\s+)+/, '').trim().slice(0, OpenAiHelper.noteLimits.lineLength);
   }
 
   private static text(value: unknown): string {
