@@ -21,7 +21,7 @@ export function SignInWithConsent({ buttonLabel, onSignIn, disabled }: { buttonL
   return (
     <div class="consent">
       <label>
-        <input type="checkbox" checked={agreed} onChange={(e) => setAgreed(e.currentTarget.checked)} /> 내 도서관(자료 제목 · 링크 · 메모 · 위키 · 도장)과 Google 이메일을 서버에 저장하는 데 동의해요.{' '}
+        <input type="checkbox" checked={agreed} onChange={(e) => setAgreed(e.currentTarget.checked)} /> 내 도서관(자료 제목 · 링크 · 메모 · 위키 · 도장)과 Google 계정 정보(이메일 · 이름 · 프로필 사진)를 서버에 저장하는 데 동의해요.{' '}
         <a href="/privacy.html" target="_blank" rel="noopener">개인정보 처리 안내</a>
       </label>
       <button class="btn pri" disabled={!agreed || disabled} onClick={onSignIn}>
@@ -104,7 +104,7 @@ export function AccountWindow({ onExportFirst, onClose }: { onExportFirst: () =>
         <div class="sec">서버에 가는 것</div>
         <ul>
           <li>도서관 전체: 서가 · 자료(제목 · 링크 · 메모 · 할 일) · 위키 · 도장 · 오늘 추천 상태</li>
-          <li>Google 계정의 이메일 (내 도서관을 찾는 데만 씀)</li>
+          <li>Google 계정의 이메일 (내 도서관을 찾는 데만 씀) · 이름 · 프로필 사진 주소 (로그인할 때 함께 저장되고, 쓰지 않음)</li>
         </ul>
         <p class="cap">OpenAI API 키는 로그인해도 이 브라우저에만 있고 서버에 가지 않아요. 계정은 언제든 지울 수 있고, 지우면 서버의 도서관도 함께 지워져요.</p>
         {problem && <p class="ferr">! {problem}</p>}
