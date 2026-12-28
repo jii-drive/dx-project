@@ -22,14 +22,25 @@ function StampMark({ kind, small }: { kind: StampKind; small?: boolean }) {
 /**
  * 대출 카드 · 도장판 (프로토타입 v2의 오른쪽 아래 패널).
  * 서가를 골라 그 서가에 찍힌 도장을 칸에 채워 보여 주고, 다음 단계까지 몇 개 남았는지 알려 줍니다.
- * 칸은 최소 10칸, 도장이 늘면 5칸씩 늘어납니다 (줄어드는 표현은 두지 않음).
+ * 창고에 보관한 서가는 보여 주지 않습니다 (12/28 기획자 요청: 치워 둔 것은 눈앞에서도 치움).
+ * 도장은 그대로 있고, 서가를 다시 배치하면 카드도 다시 나옵니다.
  */
 export function StampCard({ lib }: { lib: Library }) {
-  const { growth } = useSonia();
-  const firstPlaced = lib.shelves.find((shelf) => !shelf.stored) ?? lib.shelves[0];
+  const { growth, shelfRooms } = useSonia();
+  const placedShelves = shelfRooms.shelvesOnMap(lib);
   const [chosenShelfId, setChosenShelfId] = useState<string | null>(null);
-  const shelf = lib.shelves.find((s) => s.id === chosenShelfId) ?? firstPlaced;
-  if (!shelf) return null;
+  const shelf = placedShelves.find((s) => s.id === chosenShelfId) ?? placedShelves[0];
+  // 서가를 모두 창고에 넣었을 때: 패널이 사라지면 놀라므로 까닭을 알림
+  if (!shelf)
+    return (
+      <section class="panel paper">
+        <h3>대출 이력</h3>
+        <div class="state">
+          <b>지도에 나와 있는 서가가 없어요</b>
+          <p>창고의 서가를 다시 배치하면 도장이 그대로 보여요.</p>
+        </div>
+      </section>
+    );
   const stamps = growth.stampsOnShelf(lib, shelf.id);
   const level = growth.shelfLevelFor(stamps.length);
   const nextSize = growth.nextShelfSize(stamps.length);
@@ -47,10 +58,9 @@ export function StampCard({ lib }: { lib: Library }) {
         대출 이력 · {cardNumber}번째 카드 <span class="sk">STAMPS: {stamps.length}</span>
       </h3>
       <div class="sel" role="group" aria-label="서가 고르기">
-        {lib.shelves.map((s) => (
+        {placedShelves.map((s) => (
           <button key={s.id} aria-pressed={s.id === shelf.id} onClick={() => setChosenShelfId(s.id)}>
             {s.name}
-            {s.stored ? ' (창고)' : ''}
           </button>
         ))}
       </div>
