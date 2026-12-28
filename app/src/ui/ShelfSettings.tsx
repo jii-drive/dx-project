@@ -1,3 +1,4 @@
+import { KoreanText } from './KoreanText';
 import { useState } from 'preact/hooks';
 import type { CustomTheme, Library, Shelf, ShelfThemeChoice } from '../domain/model';
 import { useSonia } from './SoniaContext';
@@ -64,7 +65,7 @@ export function ShelfSettings({ lib, shelf, onPersonalize, onStore }: { lib: Lib
       </div>
 
       <div class="sec">창고에 보관하기</div>
-      <p class="cap">덜 볼 서가를 통째로 치워 둬요. 지우지 않고 소냐 폴더의 창고/ 에 두며, 이 방은 빈 방이 되어 다른 서가를 들일 수 있어요. 도장과 단계는 그대로이고, 언제든 다시 배치할 수 있어요.</p>
+      <p class="cap">덜 볼 서가를 통째로 치워 둬요. 지우지 않고 {KoreanText.folderNameOf(lib)}의 창고/ 에 두며, 이 방은 빈 방이 되어 다른 서가를 들일 수 있어요. 도장과 LV은 그대로이고, 언제든 다시 배치할 수 있어요.</p>
       <div class="actions"><button class="btn" onClick={onStore}>창고에 보관하기</button></div>
     </>
   );

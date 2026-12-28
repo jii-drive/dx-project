@@ -49,7 +49,7 @@ export function AiHelpSection({ keptIn, onChange }: { keptIn: string; onChange: 
     <>
       <div class="sec">AI 도움 (내 OpenAI 키)</div>
       <p>
-        지금: <b>{aiIsOn ? '켜짐' : '꺼짐'}</b>. {aiIsOn ? '사서가 링크를 AI로 읽고, 위키 요약 · 사서에게 묻기를 도와요.' : '꺼져 있어도 맡기기 · 오늘 추천 · 도장은 모두 돼요.'}
+        지금: <b>{aiIsOn ? '켜짐' : '꺼짐'}</b>. {aiIsOn ? '사서가 링크를 AI로 읽고, 위키 요약 · 사서에게 묻기를 도와요.' : '꺼져 있어도 맡기기 · 오늘의 추천 · 도장은 모두 돼요.'}
       </p>
       <p class="cap">
         켜면 맡긴 링크의 페이지를 소냐 중계가 열어 제목 · 설명 · 본문 앞부분을 읽어요(저장하지 않음).

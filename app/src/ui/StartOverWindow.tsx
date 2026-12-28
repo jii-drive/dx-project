@@ -1,3 +1,4 @@
+import { KoreanText } from './KoreanText';
 import { useState } from 'preact/hooks';
 import { SaveOfferMemory } from '../adapters/SaveOfferMemory';
 import type { Library } from '../domain/model';
@@ -44,7 +45,7 @@ export function StartOverWindow({ lib, onExportFirst, onClose }: { lib: Library;
         )}
         <li>남는 것: {account ? '로그인, ' : ''}이 브라우저에 넣은 AI 키, 전에 내보낸 파일.</li>
       </ul>
-      <p class="cap">나중에 다시 볼지도 모른다면 먼저 내보내 주세요. 소냐 폴더의 "불러오기"로 되살릴 수 있어요.</p>
+      <p class="cap">나중에 다시 볼지도 모른다면 먼저 내보내 주세요. {KoreanText.folderNameOf(lib)}의 "불러오기"로 되살릴 수 있어요.</p>
       <label class="consent">
         <span>
           <input type="checkbox" checked={understood} onChange={(e) => setUnderstood(e.currentTarget.checked)} /> 되돌릴 수 없다는 것을 알았어요

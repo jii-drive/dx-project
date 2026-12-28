@@ -364,7 +364,7 @@ export function Home({ library, saveLibrary }: { library: Library; saveLibrary: 
     if (suggestion?.itemIds.includes(item.id)) return void sayShelfSuggestion(updated, suggestion, `${quoted(item.title)} 새로운 도서에 꽂았어요.\n`);
     const howItWasRead = `읽어 봤어요! ① 서가: ${shelfTagOf(updated, item)} ② 갈래: ${branchNameOf(item)}${item.branch === 'todo' ? ` ③ 할 일 ${item.tasks.length}개로 나눴어요` : ''}`;
     const isRecommendedToday = updated.recommendations.picks.some((key) => DailyRecommender.itemIdOf(key) === item.id);
-    const recommendationNote = isRecommendedToday ? (item.branch === 'todo' ? ' 첫 할 일은 오늘 추천에도 올려 뒀어요.' : ' 오늘 추천에도 올려 뒀어요.') : '';
+    const recommendationNote = isRecommendedToday ? (item.branch === 'todo' ? ' 첫 할 일은 오늘의 추천에도 올려 뒀어요.' : ' 오늘의 추천에도 올려 뒀어요.') : '';
     setLibrarianSays({
       text: `${howItWasRead}\n새로운 도서에 ${quoted(item.title)} 꽂았어요.${recommendationNote}${item.shelfId ? '' : '\n꽂을 서가를 못 정해 서가 미정으로 두었어요.'}${aiNoteLine(note, item)}`,
       choices: [{ label: '펼쳐 보기', kind: 'pri', run: () => setOpenWindow({ kind: 'book', itemId: item.id }) }, { label: '계속하기', run: () => void suggestShelfIfReady() }],
@@ -488,7 +488,7 @@ export function Home({ library, saveLibrary }: { library: Library; saveLibrary: 
         text: `${shelf!.name}에 꽂기로 했어요. 서가가 정해지기 전에 해낸 일에도 도장 ${result.newStamps.length}개를 찍었어요.${result.wasShelved ? `\n할 일을 모두 해내서 ${shelf!.name}에 꽂았어요.` : ''}`,
       });
     else if (action === 'absorb')
-      setLibrarianSays({ text: `${shelf!.name}에 ${quoted(item.title)} 꽂았어요. 습득 도장을 찍고, 소냐 폴더에 md 파일로 남겼어요.${result.wroteToWiki ? `\n제가 정리한 요약은 ${shelf!.name} 위키에도 넣고 [[${item.title}]]로 엮어 두었어요.` : ''}` });
+      setLibrarianSays({ text: `${shelf!.name}에 ${quoted(item.title)} 꽂았어요. 습득 도장을 찍고, ${KoreanText.folderNameOf(updated)}에 md 파일로 남겼어요.${result.wroteToWiki ? `\n제가 정리한 요약은 ${shelf!.name} 위키에도 넣고 [[${item.title}]]로 엮어 두었어요.` : ''}` });
     else if (!result.newStamps.length) setLibrarianSays({ text: `해냈어요! 꽂을 서가가 정해지면 그때 도장을 찍어 드릴게요.${tasksLeft ? ` 할 일 ${tasksLeft}개가 남았어요.` : ''}` });
     else if (result.wasShelved) setLibrarianSays({ text: `${titleOnly}의 할 일을 모두 해냈어요!\n${shelf!.name}에 꽂고 다 해냄 도장까지 찍었어요.` });
     else setLibrarianSays({ text: `대출 카드에 도장을 찍었어요.\n${titleOnly}에 할 일 ${tasksLeft}개가 남았어요. 모두 해내면 ${shelf!.name}에 꽂을게요.` });
@@ -568,7 +568,7 @@ export function Home({ library, saveLibrary }: { library: Library; saveLibrary: 
     const wasShelvedOn = item.where === 'shelf' && !item.storedAt ? LibraryLookup.findShelf(library, item.shelfId) : undefined;
     void walkTo(wasShelvedOn && !wasShelvedOn.stored ? { kind: 'shelf', shelfId: wasShelvedOn.id } : item.where === 'shelf' ? { kind: 'storage' } : { kind: 'newBooks' }).then(comeBackToDeskSoon);
     setLibrarianSays({
-      text: `${quoted(item.title)} 방출했어요. 도장과 서가 단계는 그대로예요.`,
+      text: `${quoted(item.title)} 방출했어요. 도장과 서가 LV은 그대로예요.`,
       choices: [{ label: '새로운 도서 보기', run: () => setOpenWindow({ kind: 'newBooks' }) }, { label: '계속하기' }],
     });
   };
@@ -1287,7 +1287,7 @@ export function Home({ library, saveLibrary }: { library: Library; saveLibrary: 
         <NewShelfWindow lib={library} suggestion={openWindow.suggestion} onAccept={(answer) => void acceptSuggestion(openWindow.suggestion, answer)} onClose={closeWindow} />
       )}
       {openWindow?.kind === 'confirmRelease' && (
-        <ConfirmRelease title={LibraryLookup.findItem(library, openWindow.itemId)?.title ?? ''} onYes={() => releaseItem(openWindow.itemId)} onClose={closeWindow} />
+        <ConfirmRelease folderName={KoreanText.folderNameOf(library)} title={LibraryLookup.findItem(library, openWindow.itemId)?.title ?? ''} onYes={() => releaseItem(openWindow.itemId)} onClose={closeWindow} />
       )}
       {openWindow?.kind === 'news' && <NewsWindow lib={library} report={sonia.news.latest(library)} map={libraryMap} h={newsHandlers} onClose={closeWindow} />}
       {openWindow?.kind === 'levelUp' && (

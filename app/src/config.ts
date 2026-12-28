@@ -79,7 +79,7 @@ export const SCREEN_TEXT = {
   handOffButton: '＋ 맡기기',
   newBooks: '새로운 도서',
   /** 폴더 이름: 화면에서는 "{도서관 이름} 폴더"로 보여 줌 (12/23). 도서관 이름이 없을 때만 이 이름 */
-  soniaFolder: '소냐 폴더',
+  soniaFolder: '도서관 폴더',
   todayPicks: '오늘의 추천',
   unassignedShelf: '서가 미정',
   notChrome: 'PC 크롬에서 열어 주세요. 링크 끌어 놓기와 폴더 저장이 크롬에서 동작해요.',

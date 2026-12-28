@@ -55,9 +55,9 @@ export function CaptureWindow({
 
   return (
     <div class="veil" onClick={(e) => e.target === e.currentTarget && onClose()}>
-      <div class="win" role="dialog" aria-label="소냐에게 맡기기">
+      <div class="win" role="dialog" aria-label="맡기기">
         <div class="tb">
-          <span>소냐에게 맡기기</span>
+          <span>맡기기</span>
           <button class="btn sm" onClick={onClose} aria-label="닫기">닫기 ✕</button>
         </div>
         <div class="bd">

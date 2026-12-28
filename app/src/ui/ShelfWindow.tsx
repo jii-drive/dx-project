@@ -1,3 +1,4 @@
+import { KoreanText } from './KoreanText';
 import { SummaryView } from './SummaryView';
 import { useEffect, useRef, useState } from 'preact/hooks';
 import { SCREEN_TEXT, SHELF_KINDS } from '../config';
@@ -56,7 +57,7 @@ export function ShelfWindow({ lib, id, tab0, focusItemId, h, onClose }: { lib: L
         <span>꽂힌 책 {books.length}권</span>
         <span>{lit ? '불 켜짐' : `불 꺼진 서가 · 마지막 활동 ${DateMath.shortLabel(growth.lastActiveDay(lib, id))}`}</span>
       </div>
-      {!lit && <p class="cap">한동안 쓰지 않아 사서가 불을 잠시 꺼 두었어요. 책 · 단계 · 도장은 그대로이고, 자료 하나를 맡기거나 할 일 하나를 해내면 다시 켜져요.</p>}
+      {!lit && <p class="cap">한동안 쓰지 않아 사서가 불을 잠시 꺼 두었어요. 책 · LV · 도장은 그대로이고, 자료 하나를 맡기거나 할 일 하나를 해내면 다시 켜져요.</p>}
       <div class="stamps" aria-label={`도장 ${stamps.length}개`}>
         {stamps.map((x) => <i class={x.kind === 'small' ? 'small' : ''} title={x.kind} />)}
       </div>
@@ -91,7 +92,7 @@ export function ShelfWindow({ lib, id, tab0, focusItemId, h, onClose }: { lib: L
 
       {tab === 'wiki' && (
         <>
-          <p class="cap">소냐 폴더의 {s.name}/_위키.md 예요. 꽂힌 책을 펼쳐 "위키에 기록"을 누르면 사서가 요약해 더하고, 여기서 직접 고쳐도 돼요.</p>
+          <p class="cap">{KoreanText.folderNameOf(lib)}의 {s.name}/_위키.md 예요. 꽂힌 책을 펼쳐 "위키에 기록"을 누르면 사서가 요약해 더하고, 여기서 직접 고쳐도 돼요.</p>
           {wiki === null ? (
             <>
               {s.wiki.trim() ? (

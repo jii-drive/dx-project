@@ -201,10 +201,10 @@ export function BookWindow({ lib, id, h, onClose }: { lib: Library; id: string; 
   );
 }
 
-export function ConfirmRelease({ title, onYes, onClose }: { title: string; onYes: () => void; onClose: () => void }) {
+export function ConfirmRelease({ title, folderName, onYes, onClose }: { title: string; folderName: string; onYes: () => void; onClose: () => void }) {
   return (
     <Win title="방출하기" onClose={onClose} tone="err">
-      <p>{KoreanText.quotedWithObjectParticle(title)} 방출할까요? <b>되돌릴 수 없어요.</b> 소냐 폴더에서도 지워져요. 도장과 서가 단계는 그대로예요.</p>
+      <p>{KoreanText.quotedWithObjectParticle(title)} 방출할까요? <b>되돌릴 수 없어요.</b> {folderName}에서도 지워져요. 도장과 서가 LV은 그대로예요.</p>
       <div class="actions">
         <button class="btn" onClick={onClose}>그만두기</button>
         <button class="btn dng" onClick={onYes}>방출하기</button>

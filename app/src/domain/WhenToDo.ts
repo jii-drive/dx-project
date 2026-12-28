@@ -45,7 +45,7 @@ export class WhenToDo {
   static confirmationFor(when: string, dueOn: Day | undefined, today: Day): string {
     if (!when) return '할 때를 비워 두었어요.';
     if (!dueOn) return `${when}에 할게요. 적어 둘게요.`;
-    return dueOn <= today ? `${when}에 할게요. 오늘 추천 맨 앞에 올려 둘게요.` : `${when}에 할게요. ${DateMath.shortLabel(dueOn)}에 오늘 추천에 올려 드릴게요.`;
+    return dueOn <= today ? `${when}에 할게요. 오늘의 추천 맨 앞에 올려 둘게요.` : `${when}에 할게요. ${DateMath.shortLabel(dueOn)}에 오늘의 추천에 올려 드릴게요.`;
   }
 
   private static weekdayOf(day: Day): number {
